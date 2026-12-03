@@ -188,6 +188,8 @@ interface Medal {
 	hover: number;
 	/** eases to 1 while this group is the selection */
 	sel: number;
+	/** eases to 1 while something is selected and this photo is not on its path */
+	desat: number;
 	/** 0 = plain disc, 1 = photo; eases in when the texture arrives */
 	photo: number;
 	sx: number;
@@ -495,13 +497,21 @@ export async function startAtlas(root: HTMLElement) {
 	gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 0, 0);
 	const instBuf = gl.createBuffer()!;
 	gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-	const INST = 17;
-	['aPlace', 'aUv', 'aStyle', 'aEdge', 'aRow'].forEach((name, i) => {
+	const INST = 18;
+	const instAttrs: [string, number, number][] = [
+		['aPlace', 4, 0],
+		['aUv', 4, 16],
+		['aStyle', 4, 32],
+		['aEdge', 4, 48],
+		['aRow', 1, 64],
+		['aDesat', 1, 68],
+	];
+	for (const [name, size, offset] of instAttrs) {
 		const loc = gl.getAttribLocation(medalProg, name);
 		gl.enableVertexAttribArray(loc);
-		gl.vertexAttribPointer(loc, name === 'aRow' ? 1 : 4, gl.FLOAT, false, INST * 4, i * 16);
+		gl.vertexAttribPointer(loc, size, gl.FLOAT, false, INST * 4, offset);
 		gl.vertexAttribDivisor(loc, 1);
-	});
+	}
 	let instData = new Float32Array(INST * 256);
 
 	// the lines of the web style: one thin quad each, from a parent's photo to a child's
@@ -570,6 +580,7 @@ export async function startAtlas(root: HTMLElement) {
 			alpha: 0,
 			hover: 0,
 			sel: 0,
+			desat: 0,
 			photo: 0,
 			sx: 0,
 			sy: 0,
@@ -985,21 +996,28 @@ export async function startAtlas(root: HTMLElement) {
 	// does not move the view, so the map marks it instead: its territory keeps
 	// an outline (which fades in and out), and its photo a heavier rim.
 	let selected: Target | null = null;
-	const mark = { range: [0, 0], amt: 0 };
+	const mark = { range: [0, 0], amt: 0, focus: 0 };
 	/**
 	 * The photos whose lines lead down to the selection: its own (or, where it
 	 * has none, that of the nearest group around it) and each parent's in turn.
-	 * As a web, those lines are lit and set in motion.
+	 * As a web, those lines are lit and set in motion. `pathMedals` includes the
+	 * outermost photo on that path as well, so every photo on the path keeps its
+	 * colour while the rest recede to grey.
 	 */
 	let lineage = new Set<Medal>();
+	let pathMedals = new Set<Medal>();
 
 	function findLineage() {
 		lineage = new Set();
+		pathMedals = new Set();
 		if (!selected) return;
 		let at: Medal | null = null;
 		// (largest first: the last one found to hold the selection is the nearest around it)
 		for (const md of medals) if (md.m.b !== undefined && md.m.s <= selected.a && md.m.s + md.m.n >= selected.b) at = md;
-		for (; at?.parent; at = at.parent) lineage.add(at);
+		for (; at; at = at.parent) {
+			pathMedals.add(at);
+			if (at.parent) lineage.add(at);
+		}
 	}
 
 	// ── how a photo's edge is drawn: rippled by depth, or as a web of lines to
@@ -1258,6 +1276,7 @@ export async function startAtlas(root: HTMLElement) {
 			if (m.b === undefined) continue; // too large to have a disc of its own
 			if (z < m.b * 0.7 && md.alpha === 0) {
 				md.sel = 0; // (out of sight: it takes its mark afresh when it next appears)
+				md.desat = selected && !pathMedals.has(md) ? 1 : 0;
 				md.live = 0;
 				md.lit = 0;
 				continue;
@@ -1310,6 +1329,12 @@ export async function startAtlas(root: HTMLElement) {
 			if (md.lit !== litGoal) {
 				md.lit += (litGoal - md.lit) * kMark;
 				if (Math.abs(litGoal - md.lit) < 0.01) md.lit = litGoal;
+				else animating = true;
+			}
+			const desatGoal = selected && !pathMedals.has(md) ? 1 : 0;
+			if (md.desat !== desatGoal) {
+				md.desat += (desatGoal - md.desat) * kMark;
+				if (Math.abs(desatGoal - md.desat) < 0.01) md.desat = desatGoal;
 				else animating = true;
 			}
 		}
@@ -1419,6 +1444,7 @@ export async function startAtlas(root: HTMLElement) {
 			instData[o + 14] = Math.min(md.reach * scale, 0.5 * md.rpx) * ratio;
 			instData[o + 15] = md.sel;
 			instData[o + 16] = (md.row + 0.5) / (profileRows || 1);
+			instData[o + 17] = md.desat;
 			run++;
 		}
 		flush();
@@ -1476,6 +1502,11 @@ export async function startAtlas(root: HTMLElement) {
 			if (Math.abs(markGoal - mark.amt) < 0.004) mark.amt = markGoal;
 			else animating = true;
 		}
+		if (mark.focus !== markGoal) {
+			mark.focus += (markGoal - mark.focus) * ease;
+			if (Math.abs(markGoal - mark.focus) < 0.004) mark.focus = markGoal;
+			else animating = true;
+		}
 		// the web style eases over when it is switched to or from, and its lines
 		// come in once the opening photos have settled
 		const webGoal = edges === 'web' ? 1 : 0;
@@ -1506,7 +1537,7 @@ export async function startAtlas(root: HTMLElement) {
 			// (should a copy that size be refused, the map is simply drawn straight to the screen every time)
 			mapCopy.ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
 		}
-		const shows = `${cam.view.x},${cam.view.y},${cam.view.zoom},${glow.now},${glow.old},${glow.nowAmt},${glow.oldAmt},${glow.nowDim},${glow.oldDim},${mark.range},${mark.amt}`;
+		const shows = `${cam.view.x},${cam.view.y},${cam.view.zoom},${glow.now},${glow.old},${glow.nowAmt},${glow.oldAmt},${glow.nowDim},${glow.oldDim},${mark.range},${mark.amt},${mark.focus}`;
 		if (!mapCopy.ok || shows !== mapCopy.shows) {
 			mapCopy.shows = shows;
 			g.bindFramebuffer(g.FRAMEBUFFER, mapCopy.ok ? mapCopy.frame : null);
@@ -1519,7 +1550,7 @@ export async function startAtlas(root: HTMLElement) {
 			g.uniform2f(mapU.uGrid, W, H);
 			g.uniform4f(mapU.uHover, glow.now[0], glow.now[1], glow.old[0], glow.old[1]);
 			g.uniform4f(mapU.uHoverAmt, glow.nowAmt, glow.oldAmt, glow.nowDim, glow.oldDim);
-			g.uniform3f(mapU.uSelect, mark.range[0], mark.range[1], mark.amt);
+			g.uniform4f(mapU.uSelect, mark.range[0], mark.range[1], mark.amt, mark.focus);
 			g.activeTexture(g.TEXTURE0);
 			g.bindTexture(g.TEXTURE_2D, colorTex);
 			g.uniform1i(mapU.uColor, 0);

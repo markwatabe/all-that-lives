@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "build:render": "PUBLIC_SITE_URL=${PUBLIC_SITE_URL:-https://allthatlives.com} PUBLIC_TOL_IMG_BASE=${PUBLIC_TOL_IMG_BASE:-/tol/img/} astro build && curl -fsSL https://github.com/markwatabe/all-living-things/releases/download/photos-v1/tol-img.tar.gz | tar -xz -C dist",
     "preview": "astro preview",
     "astro": "astro",
     "atlas:find-images": "node --max-old-space-size=8192 scripts/find-images.mjs",

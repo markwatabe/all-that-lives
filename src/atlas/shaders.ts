@@ -24,7 +24,7 @@ uniform sampler2D uBorder;  // rgb: importance of the E / NE / NW edge, a: their
 uniform usampler2D uIdx;    // species index + 1, 0 over ocean
 uniform vec4 uHover;     // species interval under the pointer (xy) and the one it just left (zw), as index + 1
 uniform vec4 uHoverAmt;  // how strongly each is highlighted (xy) and how far the rest of the map recedes for each (zw)
-uniform vec3 uSelect;    // species interval that is selected (xy, as index + 1) and how strongly it is marked (z)
+uniform vec4 uSelect;    // species interval that is selected (xy, as index + 1), outline strength (z), and background focus desaturation (w)
 uniform float uPx;       // device pixel ratio
 
 out vec4 outColor;
@@ -156,6 +156,17 @@ void main() {
 	float halo = textureLod(uColor, uv, lod + 4.5).a * inside;
 	ocean += vec3(0.035, 0.07, 0.11) * halo * halo * 1.5;
 
+	float id = 0.0;
+	bool needId = max(max(uHoverAmt.x, uHoverAmt.y), max(uSelect.z, uSelect.w)) > 0.002;
+	if (needId) {
+		id = idAt(w);
+		if (uSelect.w > 0.002) {
+			float inSel = uSelect.y > uSelect.x ? step(uSelect.x, id) * step(id, uSelect.y - 0.5) : 0.0;
+			float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+			rgb = mix(rgb, vec3(luma), uSelect.w * (1.0 - inSel));
+		}
+	}
+
 	vec3 col = ocean * (1.0 - land.a) + rgb;
 
 	// ── hover: a quiet lift for the territory under the pointer, a fine outline,
@@ -166,7 +177,6 @@ void main() {
 	// selected, so that the card beside the map has a place on it.
 	if (max(max(uHoverAmt.x, uHoverAmt.y), uSelect.z) > 0.002) {
 		float o = 1.2 * uPx / uZoom;
-		float id = idAt(w);
 		vec4 around = vec4(idAt(w + vec2(o, 0.0)), idAt(w - vec2(o, 0.0)), idAt(w + vec2(0.0, o)), idAt(w - vec2(0.0, o)));
 		vec2 hNow = highlight(uHover.xy, id, around) * uHoverAmt.x;
 		vec2 hOld = highlight(uHover.zw, id, around) * uHoverAmt.y;
@@ -208,6 +218,7 @@ in vec4 aUv;       // u0, v0, u size, v size
 in vec4 aStyle;    // tint rgb (used when the photo has not loaded), has-photo flag
 in vec4 aEdge;     // by depth: ripples round the edge, how far they dip in (fraction of the radius); shadow reach px; selected
 in float aRow;     // as a web: which row of uProfile holds the heights round this photo's edge (as a v coordinate)
+in float aDesat;   // 1 when another item is selected and this photo is not on its path
 uniform vec2 uRes;
 out vec2 vLocal;
 out float vRadius;
@@ -216,6 +227,7 @@ out vec4 vUv;
 out vec4 vStyle;
 out vec4 vEdge;
 out float vRow;
+out float vDesat;
 void main() {
 	// room for the shadow, which falls a little below the photo
 	float ext = aPlace.z + 1.3 * aEdge.z + 1.5;
@@ -227,6 +239,7 @@ void main() {
 	vStyle = aStyle;
 	vEdge = aEdge;
 	vRow = aRow;
+	vDesat = aDesat;
 	gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
 }`;
 
@@ -243,6 +256,7 @@ in vec4 vUv;
 in vec4 vStyle;
 in vec4 vEdge;
 in float vRow;
+in float vDesat;
 out vec4 outColor;
 
 const float PI = 3.141592653589793;
@@ -288,6 +302,10 @@ void main() {
 	// before the photo arrives: a quiet tinted disc
 	vec3 blank = vStyle.rgb * (0.75 + 0.35 * (0.5 - uv01.y));
 	vec3 col = mix(blank, photo, vStyle.a);
+	if (vDesat > 0.001) {
+		float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		col = mix(col, vec3(luma), vDesat);
+	}
 	col *= mix(1.0, 0.86, smoothstep(0.72, 1.0, d / r));
 	// pale rim, like a mounted specimen: it follows the ripples, and is whiter and heavier on the selected photo
 	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w);

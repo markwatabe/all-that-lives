@@ -1,0 +1,333 @@
+# Chosen photo(s) for each curated group. First photo is the cover. See lib/picks.mjs for the format.
+# node | Commons file | fx,fy,zoom (optional crop)
+
+Bacteria | File:EscherichiaColi NIAID.jpg
+Archaea | File:Grand prismatic spring.jpg | 0.5,0.5,1
+ott304358 | File:Fibroblastid.jpg
+Metazoa | File:Lion (Panthera leo) male 6y.jpg
+Porifera | File:Aplysina archeri (Stove-pipe Sponge-pink variation).jpg
+Cnidaria | File:Moon jellyfish at Gota Sagher.JPG
+Anthozoa | File:Sea anemone baja california.jpg
+Scleractinia | File:Colpophyllia natans (Boulder Brain Coral) entire colony.jpg
+Octocorallia | File:Soft coral peach komodo.jpg
+Hydrozoa | File:Marrus orthocanna.jpg
+Scyphozoa | File:Lion's mane jellyfish in Gullmarn fjord at Sämstad 8.jpg
+ott641212 | File:Ctenophora edited.jpg
+Echinodermata | File:Crown of Thorns Starfish at Malapascuas Island v. II.jpg
+Asteroidea | File:Estrella roja del Mediterráneo (Echinaster sepositus), Parque natural de la Arrábida, Portugal, 2020-07-31, DD 79.jpg
+Ophiuroidea | File:Ofiura (Ophiomastix caryophyllata), Anilao, Filipinas, 2023-08-22, DD 125.jpg
+Echinoidea | File:Tripneustes ventricosus (West Indian Sea Egg-top) and Echinometra viridis (Reef Urchin - bottom).jpg
+Holothuroidea | File:Pepino de mar (Holothuria fuscogilva), parque nacional Ras Muhammad, Egipto, 2022-03-28, DD 119.jpg
+Crinoidea | File:Lirio de mar (Stephanometra tenuipinna), Anilao, Filipinas, 2023-08-25, DD 248.jpg
+Tunicata | File:Tunicate komodo.jpg
+Vertebrata | File:Three giraffes 01.jpg
+Actinopterygii | File:Amphiprion ocellaris (Clown anemonefish) by Nick Hobgood.jpg
+Percomorphaceae | File:Pterois volitans Manado-e.jpg
+Cypriniformes | File:Loro Parque Koi3.JPG
+Siluriformes | File:Peces gato de coral (Plotosus lineatus), Anilao, Filipinas, 2023-08-22, DD 94.jpg
+Characiformes | File:Pygocentrus nattereri - Karlsruhe Zoo 01.jpg
+Cichlidae | File:Symphysodon aequifasciatus - Karlsruhe Zoo 04.jpg
+Gobiiformes | File:Schlammspringer Periophthalmus sp.jpg
+Tetraodontiformes | File:Canthigaster valentini 1.jpg
+Salmoniformes | File:Sockeye salmon swimming right.jpg | 0.72,0.5,1
+Chondrichthyes | File:Carcharhinus melanopterus Luc Viatour.jpg
+Amphibia | File:Fire salamander (Salamandra Salamandra).jpg
+Anura | File:Golden-eyed tree frog (Agalychnis annae).jpg
+Caudata | File:Tiefenstürmig Feuersalamander -20200314-RM-171544.jpg
+Gymnophiona | File:Caecilian guarding its eggs.jpg
+Mammalia | File:Mountain gorilla (Gorilla beringei beringei) yawn.jpg
+Rodentia | File:Squirrel posing.jpg
+Chiroptera | File:Polynesian flying fox (Pteropus tonganus) in flight Taveuni.jpg
+Primates | File:Rhesus macaque (Macaca mulatta mulatta), male, Gokarna.jpg
+mrcaott83926ott96938 | File:Hylobates lar - Kaeng Krachan WB.jpg
+mrcaott83926ott6145147 | File:Orangutan Kalimantan.jpg
+ott770315 | File:Akha cropped hires.JPG | 0.5,0.32,1
+Carnivora | File:Panthera pardus close up.jpg
+Artiodactyla | File:Alpensteinbock Capra ibex-0801.jpg
+Cetacea | File:Tursiops truncatus 01.jpg
+Perissodactyla | File:Equus zebra hartmannae - Etosha 2015.jpg
+Eulipotyphla | File:Erinaceus europaeus (Linnaeus, 1758).jpg
+Metatheria | File:Macropus giganteus - Brunkerville.jpg
+Lagomorpha | File:Oryctolagus cuniculus Tasmania 2.jpg
+Afrotheria | File:Sitting Asian elephant (Elephas maximus) bathing in Tad Lo river, Laos.jpg
+ott847764 | File:Bradypus.jpg
+Aves | File:Merops apiaster 04.jpg
+Passeriformes | File:European robin Créteil 2.jpg
+Psittaciformes | File:Ara ararauna Luc Viatour.jpg
+Accipitriformes | File:Weisskopf Seeadler haliaeetus leucocephalus 8 amk.jpg
+Strigiformes | File:Eurasian eagle-owl (44088).jpg
+Anseriformes | File:Male mallard duck 2.jpg
+Galliformes | File:Paonroue.JPG
+Columbiformes | File:Common pigeon at Waterlow Park, London 01.jpg
+Piciformes | File:Toco Toucan (Ramphastos toco) - 48153967707.jpg
+Apodiformes | File:Colibrí Cola de Oro (Golden-tailed Sapphire Hummingbird) Bigger File.jpg
+Sphenisciformes | File:A chinstrap penguin (Pygoscelis antarcticus) on Deception Island in Antarctica.jpg
+Palaeognathae | File:Struthio camelus portrait Whipsnade Zoo.jpg
+Procellariiformes | File:Diomedea exulans - SE Tasmania.jpg
+Falconiformes | File:Common kestrel (Falco tinnunculus) female (IMGP1648r2-DNA).jpg
+Squamata | File:Panther chameleon (Furcifer pardalis) male Nosy Be.jpg
+Serpentes | File:The Grass Snake - Natrix natrix.jpg
+Gekkota | File:Gold dust day gecko (Phelsuma laticauda) Moorea.jpg
+Iguania | File:Portrait of an Iguana.jpg
+Anguimorpha | File:Komodo dragon (Varanus komodoensis).jpg
+Testudines | File:Hawaii turtle 2.JPG
+Mollusca | File:Octopus marginatus.jpg
+Gastropoda | File:Cepaea nemoralis Paarung-20230314-RM-110511.jpg
+Neogastropoda | File:Murex pecten 001.JPG
+Nudibranchia | File:Nembrotha kubaryana (Nudibranch).jpg
+Helicoidea | File:Helicigona lapicida andorrica 01.jpg
+Bivalvia | File:Almeja gigante (Tridacna maxima), Temple, Sharm el-Sheij, Egipto, 2022-03-26, DD 33.jpg
+Cephalopoda | File:Ascarosepion latimanus (Reef cuttlefish) dark coloration.jpg
+Polyplacophora | File:Tonicella lineata 1.jpg
+Annelida | File:Spirobranchus giganteus (Christmastree Worm - yellow variation).jpg
+Clitellata | File:Regenwurm1.jpg
+Platyhelminthes | File:Pseudobiceros hancockanus.jpg
+Trematoda | File:Schistosoma mansoni2.jpg
+Cestoda | File:Taenia solium scolex 01.tif
+Bryozoa | File:Flustra foliacea.jpg
+Monogononta | File:The Rotifer Notholca sp.jpg
+Brachiopoda | File:Liospiriferina rostrata Noir.jpg
+Nemertea | File:Micrura verrilli.jpg
+Nematoda | File:Varbuss.jpg
+Tardigrada | File:SEM image of Milnesium tardigradum in active state - journal.pone.0045682.g001-2.png
+Onychophora | File:Velvet worm.jpg
+Arthropoda | File:Grapsus grapsus Galapagos Islands.jpg
+Chelicerata | File:Nephila inaurata dsc07682.jpg
+Araneae | File:Araneus diadematus (Clerck, 1757).JPG
+Salticidae | File:Phidippus regius female 01.jpg
+Araneoidea | File:Ventral Golden Orb Weaver Spider Sasatgre Oct24 A7CR 03892.jpg
+Lycosidae | File:Wolfsspinne Trochosa Rose-20190905-RM-081613.jpg
+Thomisidae | File:Bee beetle (Trichius fasciatus) and flower crab spider (Thomisidae sp).jpg
+Mygalomorphae | File:Brachypelma smithi 2009 G03.jpg
+Acariformes | File:Rust Mite, Aceria anthocoptes.jpg
+Parasitiformes | File:Ixodus ricinus 5x.jpg
+Opiliones | File:Phalangium opilio MHNT Profil.jpg
+Pseudoscorpiones | File:Pseudoscorpion sp.jpg
+Scorpiones | File:Asian forest scorpion in Khao Yai National Park.JPG | 0.5,0.42,1
+Pycnogonida | File:Araña marina (Anoplodactylus lentus), Nosy Sakatia, Madagascar, 2025-09-18, DD 15.jpg
+Xiphosura | File:Limule(dD).jpg
+Myriapoda | File:Anoplodesmus saussurii, India 2017.jpg
+Diplopoda | File:1.Magukbaforduló ikerszelvényesek 72dpi.jpg
+Chilopoda | File:Lithobius sp 02.jpg
+Malacostraca | File:KreeftbijDenOsse.jpg
+Decapoda | File:Crab Carpilius convexus.jpg
+Brachyura | File:Ocypode-ceratophthalma-horned-ghost-crab-krabi-thailand.jpg
+Caridea | File:Periclimenes imperator (Emperor shrimp) on Bohadschia argus (Sea cucumber).jpg
+Anomura | File:Calliactis and Dardanus 001.JPG
+Amphipoda | File:Nototropis falcatus.jpg
+Isopoda | File:Armadillidium vulgare 001.jpg
+Stomatopoda | File:Curious mantis shrimp from Gilli Banta reef.JPG
+Copepoda | File:Oczlik (Cyclops) - samica.jpg
+Ostracoda | File:A micrograph showing four ostracods.jpg
+Branchiopoda | File:Daphnia.sp.jpg
+Thecostraca | File:Gooseneckbarnacles.jpg
+Collembola | File:'Lucerneflea' Sminthurus viridis.jpg
+Insecta | File:Sympetrum flaveolum - side (aka).jpg
+Odonata | File:Aeshna cyanea - head close-up (aka).jpg
+Anisoptera | File:Scarlet skimmer, Keitakuen, Osaka II.jpg
+Zygoptera | File:Blue-tailed damselflies (Ischnura elegans) mating, female typica 2.jpg
+Ephemeroptera | File:Rhithrogena germanica subimago on Equisetum hyemale.jpg
+Orthoptera | File:Bush-cricket 02 (MK).JPG
+Ensifera | File:Tettigonia virdissima nymph on Phleum pratense.jpg
+Caelifera | File:Garden locust (Acanthacris ruficornis).jpg
+Blattodea | File:Ectobius pallidus MHNT profil.jpg
+Termitidae | File:Termites (Nasutitermes sp.) (8439859723).jpg | 0.5,0.55,0.6
+Mantodea | File:The mantis which eats a Bee20080829.jpg
+Plecoptera | File:Perla sp Piazzo 01.jpg
+Dermaptera | File:Earwig (Forficula auricularia) female.jpg
+Hemiptera | File:Fruchtwanze Carpocoris fuscispinus-20190718-RM-080107.jpg
+Auchenorrhyncha | File:Blutzikade Cercopis vulnerata.jpg
+Cicadidae | File:Cicadidae with exuvia, immediately after moulting, in Laos, front view.jpg
+Membracoidea | File:Stictocephala bisonia qtl4.jpg
+Fulgoroidea | File:Pyrops connectens - Khao Sok National Park (41895867640).jpg
+Heteroptera | File:Assassin bug (Rhynocoris iracundus) with bee (Apis ssp) prey.jpg
+Miridae | File:Calocoris affinis.jpg
+Pentatomoidea | File:Green shield bug (Palomena prasina) 3.jpg
+Sternorrhyncha | File:20220615 Anoecia corni.jpg
+Aphididae | File:Aphidoidea fight.jpg
+Coccoidea | File:Mealybug PNr°0447.jpg
+Thysanoptera | File:Hercinothrips femoralis.jpg
+Psocodea | File:Male human head louse.jpg
+Coleoptera | File:Cetonia-aurata.jpg
+Staphylinoidea | File:Ocypus olens 02.JPG
+Scarabaeoidea | File:Xylotrupes socrates (Siamese rhinoceros beetle).jpg
+Buprestidae | File:Chrysochroa rajah thailandica MHNT.ZOO.2004.0.520.jpg
+Elateroidea | File:Cantharis livida.jpg
+Lampyridae | File:Close-up view of a bioluminescent beetle Elateroidea.jpg
+Coccinellidae | File:Siebenpunkt-Marienkäfer (Coccinella septempunctata) auf Blüte im FFH-Gebiet "Viernheimer Waldheide und angrenzende Flächen".jpg
+mrcaott387ott5668 | File:Aspidimorpha miliaris 03034.jpg
+mrcaott401ott142444 | File:Kaldari Curculio occidentis 01.jpg
+mrcaott9641ott37220 | File:Leptura quadrifasciata female - Keila.jpg
+Caraboidea | File:Violettjooksik, Carabus violaceus.jpg
+Cicindelinae | File:Cicindela hybrida Richard Bartz.jpg
+Dytiscidae | File:Dytiscus marginalis 01 by-dpckk.jpg
+Lepidoptera | File:Old World swallowtail (Papilio machaon gorganus) underside Hungary.jpg
+mrcaott677ott3236 | File:Vanessa cardui on Lavandula angustifolia-2459.jpg
+Papilionidae | File:Iphiclides podalirius.jpg
+Pieridae | File:Common brimstone (Gonepteryx rhamni) female underside.JPG
+Danainae | File:Monarch butterfly male (52341).jpg
+Nymphalinae | File:Inachis io Lill-Jansskogen.JPG
+Geometridae | File:Magpie moth (Abraxas grossulariata).jpg
+mrcaott2624ott4617 | File:Calliteara pudibunda caterpillar.jpg
+Arctiinae | File:Russischer Bär (Euplagia quadripunctaria)-20180805-RM-112757.jpg
+Crambidae | File:Aethaloessa calidalis by Kadavoor.jpg
+Pyralidae | File:Papillon Oncocera semirubella.jpg | 0.36,0.34,0.72
+Tortricidae | File:Tortricidae Ptycholoma lecheana.jpg
+Bombycoidea | File:Smerinthus ocellatus female - Keila.jpg
+Saturniidae | File:Attacus atlas qtl1.jpg
+Sphingidae | File:Elephant hawkmoth (Deilephila elpenor) male.jpg
+Notodontidae | File:Swallow Prominent on a grey wall.jpg
+Trichoptera | File:2017.10.15.-25-Kirschgartshaeuser Schlaege Mannheim--Koecherfliege-Limnephilus rhombicus.jpg
+Diptera | File:Calliphora sp Portrait.jpg
+Calyptratae | File:Common green bottle flies (Lucilia sericata) female left and male Bürgerpark.jpg
+Syrphidae | File:Hoverfly cockade stack-20190809-RM-064310.jpg
+Drosophilinae | File:Minettia fly.jpg
+Asilidae | File:Asilidae 2 by kadavoor.jpg
+Tabanidae | File:Tabanus sudeticus MHNT Portrait.jpg
+Bombyliidae | File:Grosser Wollschweber Bombylius major detail.jpg
+Stratiomyidae | File:Hermetia illucens MHNT Fronton.jpg
+Culicidae | File:Mosquito Tasmania.jpg
+Chironomidae | File:Non-Biting Diptera Midge Larva.jpg
+Tipuloidea | File:Tipulidae Luc Viatour.jpg
+Cecidomyiidae | File:Little Gall Midge (28324736641).jpg
+Empidoidea | File:Empis livida (aka).jpg
+Hymenoptera | File:Wasp May 2008-11.jpg
+mrcaott470ott312081 | File:Bombus terrestris queen - Tilia cordata - Keila.jpg
+Apoidea | File:Osmia rufa couple (aka).jpg
+Formicidae | File:Camponotus herculeanus queen high res.jpg
+Vespidae | File:Vespula germanica Richard Bartz.jpg
+Ichneumonoidea | File:Ichneumon wasp (Ichneumonidae sp) female.jpg
+Braconidae | File:Tenthredinidae sawfly 03765.jpg
+Chalcidoidea | File:Chalcid Wasp - Torymus species, Coldstream, British Columbia.jpg
+Tenthredinoidea | File:Tenthredo scrophulariae larva - Keila.jpg
+Chrysididae | File:Gemeine Goldwespe.jpg
+Cynipoidea | File:Galappel (Cynips quercusfolii) 25-12-2024. (d.j.b).jpg
+Neuroptera | File:Owlfly (Libelloides macaronius) female Istria.jpg
+Siphonaptera | File:Flea Scanning Electron Micrograph False Color.jpg
+Fungi | File:Fly Agaric mushroom 04.jpg
+Ascomycota | File:Aleuria aurantia fungus orange peel (second view).jpg
+Parmeliaceae | File:Hypogymnia physodes - Blasenflechte - Hesse - Germany - 02.jpg
+Teloschistales | File:Xanthoria parietina 02.JPG
+Lecanoraceae | File:Lecanora carpinea 347806138.jpg
+Cladoniaceae | File:Lichen Cladonia portentosa and Hypogymnia physodes.jpg
+Graphidaceae | File:Graphis - The Script Lichen.jpg
+Peltigerales | File:Lobaria pulmonaria 05.jpg
+Pleosporales | File:Microscope view of the Alternaria fungus 06.jpg
+Helotiales | File:Chlorociboria-aeruginascens.jpg
+Erysiphales | File:Erysiphe euonymicola 226834487.jpg
+Xylariales | File:Xylaria hypoxylon (candlestick fungus) location, Val Sinestra. 14-10-2024. (actm.) 01.jpg
+Pezizales | File:Morchella conica 1 beentree.jpg
+Eurotiales | File:Pesca con muffa.jpg
+Saccharomycetes | File:Saccharomyces cerevisiae SEM.jpg
+Basidiomycota | File:Boletus erythropus 2010 G3.jpg
+Agaricomycetes | File:Macrolepiota procera 2013 G1.jpg
+Cortinarius | File:Schöngelber Klumpfuß (Calonarius splendens, Syn.- Cortinarius splendens) Bruderwald-20251017-RM-170249.jpg
+Cantharellales | File:2007-07-14 Cantharellus cibarius.jpg
+Pucciniales | File:Birnengitterrost Gymnosporangium fuscum.JPG
+Tremellomycetes | File:Gele trilzwam (Tremella mesenterica) op dode tak van een eik 15-01-2021. (actm.) 02.jpg
+Mucorales | File:Mucor spec. - Lindsey 1a.jpg
+Microsporidia | File:Fibrillanosema spore.jpg
+Glomeromycota | File:Vesicular Arbuscular Mycorrhizae 40X0031 03.jpg
+Chloroplastida | File:Matteuccia struthiopteris fiddleheads.jpg
+Magnoliopsida | File:Nelumbo nucifera, also known as Indian lotus in bud stage (Image 7 of 7).jpg
+mrcaott248ott67236 | File:Digitalis purpurea - Panoramic trail - Northern Black Forest 01.jpg
+mrcaott2ott557 | File:Vruchten van een Rosa canina 07-09-2026. (actm.) 01.jpg
+Asterales | File:Dülmen, Weddern, Sonnenblumen -- 2026 -- 2005.jpg
+Lamiales | File:Lavendelblüte-20220619-RM-160923.jpg
+Acanthaceae | File:Thunbergia alata.jpg
+Rubiaceae | File:Ripe Seeds Coffee Robusta Coorg Karnataka India Feb24 D72 25688.jpg
+Apocynaceae | File:Plumeria (Frangipani) flowers.jpg
+Solanaceae | File:Tomato plant 2026 G2.jpg
+Gentianaceae | File:Anchusa officinalis.jpg
+mrcaott650ott16734 | File:Bloem van een Camellia × williamsii 'Roger Hall'. 20-04-2021 (actm.) 01.jpg
+Primulaceae | File:Cyclamen hederifolium 05-08-2020 (d.j.b.) 01.jpg
+Apiales | File:Daucus-carota-Sitia-Crete-Greece.jpg
+Dipsacales | File:Bloemknoppen van een Kamperfoelie (Lonicera) 26-07-2020 (d.j.b.) 01.jpg
+Fabales | File:Trifolium repens (inflorescense) Edit.jpg
+Rosales | File:Bloemen van een meidoorn (Crataegus) 08-05-2022. (d.j.b).jpg
+Fagales | File:Quercus robur acorn - Keila.jpg
+Myrtales | File:Fuchsia October 2014-1a.jpg
+Myrtaceae | File:Callistemon citrinus.jpg
+Melastomataceae | File:20260317 Medinilla magnifica 02.jpg
+Malvales | File:Adansonia grandidieri04.jpg
+Brassicales | File:Mustard Plant Flower with dew drops, Burj Bhalaike 01.jpg
+mrcaott345ott1479 | File:Passiflora caerulea (makro close-up).jpg
+Euphorbia | File:Euphorbia cyparissias quadrat.jpg
+Caryophyllales | File:Top Chin Cactus Ooty Jun25 A7CR 05768-856 zsp.jpg
+Cactaceae | File:Carnegiea gigantea or Sahuaro or Saguaro.jpg
+Caryophyllaceae | File:Dianthus carthusianorum Neulengbach 20160611 01.jpg
+Saxifragales | File:Paeonia Detail SK.jpg
+Crassulaceae | File:Sedum acre single - Niitvälja.jpg
+Ranunculales | File:Papaver oriëntale. Locatie, Tuinen Mien Ruys 02.jpg
+Proteales | File:Leucospermum cultivar.jpg
+Santalales | File:Viscum album 004.jpg
+Vitales | File:Edle Weinrebe, 'Vitis vinifera' subsp. 'vinifera.jpg
+mrcaott121ott5390 | File:Formosa lily, Nagai Park, Osaka.jpg
+mrcaott334ott80723 | File:Orchidaceae flowers - magenta colour.jpg
+Pleurothallidinae | File:Masdevallia ayabacana Orchi 069-1.jpg
+Laeliinae | File:Cattleya Beaumesnil Parme 1001 Orchids.jpg
+Bulbophyllum | File:Cirrhopetalum Elizabeth Ann ‘Buckleberry’ 08Nov29a.jpg
+mrcaott3355ott25934 | File:Narcissus 'Ice Follies' 02.jpg
+Iridaceae | File:Crocus cultivars-20210326-RM-123445.jpg
+Amaryllidaceae | File:Amaryllis (Hippeastrum) 18-01-2025. (actm.) 04.jpg
+Poaceae | File:Wheat close-up.JPG
+Bromeliaceae | File:Guzmania lingulata.jpg
+Zingiberales | File:At Royal Botanic Gardens, Kew 2024 640 - Zingiber spectabile.jpg
+Arecaceae | File:River bank of Don Khon with stilt wooden houses and leaning Arecaceae at golden hour from Don Det Laos.jpg
+Alismatales | File:Anthurium (Flamingoplant) 12-08-2019 (actm) 01.jpg
+Araceae | File:Zantedeschia aethiopica (Witte aronskelk) 01.JPG
+Pandanales | File:Pandanus tectorius fruit (riped).JPG
+Commelinales | File:Tagblume Commelina communis stack25 2019-08-05-RM-8050218-PSD.jpg
+Magnoliidae | File:Bloemknop van een Magnolia. 18-04-2021. (d.j.b).jpg
+Nymphaeales | File:Nymphaea alba in Duisburg.jpg
+Acrogymnospermae | File:Pollen cone on a Ponderosa pine in Tuntorp, Brastad, Sweden.jpg
+Pinales | File:Picea abies young female cone - Keila.jpg
+Cycadales | File:Cycas debaoensis at BBG (50863).jpg
+Polypodiopsida | File:Lady fern at Myrstigen trail 1.jpg
+Lycopodiopsida | File:Selaginella selaginoides - Niitvälja bog.jpg
+Equisetidae | File:Equisetum arvense fertile spore-bearing stem - Keila.jpg
+Bryophyta | File:Bilberry bush and moss in Gullmarsskogen ravine.jpg
+Marchantiophyta | File:Pleurocladula albescens.jpg
+Anthocerotophyta | File:Phaeoceros laevis.jpg
+Chlorophyta | File:Gutweed at low tide in Brofjorden 8.jpg
+Desmidiales | File:Micrasterias rotata.jpg
+Charophyceae | File:Chara braunii 1.JPG
+SAR | File:Seaweed in Ensenada Baja California.jpg
+Stramenopiles | File:Bladder wrack in Sämstad harbor 1.jpg
+Bacillariophyta | File:Coscinodiscus oculus-iridis (Ehrenberg) Ehrenberg 1840 diatom shell. Colored SEM image.jpg
+Phaeophyceae | File:Fucus vesiculosus at Lyngen fjord, Troms, Norway, 2015 September.jpg
+Peronosporomycetes | File:Phytophthora agathidicida sporangia and zoospores.tif
+Alveolata | File:Paramecium.jpg
+Ciliophora | File:Stentor roeseli composite image.jpg
+Dinoflagellata | File:Noctiluca scintillans.jpg | 0.4,0.6,0.85
+Apicomplexa | File:Malaria.jpg
+Rhizaria | File:Ammonia tepida.jpg
+Foraminifera | File:Planktic Foraminifera of the northern Gulf of Mexico.jpg
+Polycystinea | File:Podocyrtis papalis Ehrenberg - Radiolarian (30448963206).jpg
+Rhodophyta | File:Red alga Ceramium tenuicorne.jpg
+Excavata | File:Giardia lamblia in a late stage of cell division.jpg
+Euglenozoa | File:Two Euglena.jpg
+Amoebozoa | File:Lycogala epidendrum Blutmilchpilz.jpg
+Haptophyta | File:Gephyrocapsa oceanica color.jpg
+Choanoflagellida | File:Sphaeroeca-colony.jpg
+Cryptophyceae | File:CSIRO ScienceImage 6743 SEM Cryptophyte.jpg
+mrcaott50ott1100 | File:Pseudomonas aeruginosa SEM.jpg
+mrcaott103ott41004 | File:Yersinia pestis fluorescent.jpeg
+mrcaott89ott79418 | File:Rickettsia typhi.jpg
+Salmonella | File:SalmonellaNIAID.jpg
+Vibrionales | File:Vibrio vulnificus 01.png
+Wolbachia | File:Wolbachia.png
+Actinobacteria | File:Actinomyces israelii.jpg
+Mycobacterium | File:TB Culture.jpg
+Cyanobacteria | File:Arthrospira platensis.jpg
+mrcaott184ott100016 | File:Clostridium botulinum 01.png | 0.5,0.5,0.76
+Staphylococcus | File:Staphylococcus aureus VISA 2.jpg
+Streptococcus | File:Streptococcus pyogenes 01.jpg
+Mollicutes | File:Spiro.jpg
+Spirochaetales | File:Borrelia burgdorferi (CDC-PHIL -6631) lores.jpg
+Chlamydiae | File:Chlamydia-22Feb25.jpg
+Deinococcus-Thermus | File:Deinococcus radiodurans.jpg
+Halobacteria | File:Haloquadratum walsbyi00.jpg
+Thermoprotei | File:RT8-4.jpg
+Methanobacteria | File:Methanothermobacter thermautotrophicus.jpg
+Thermococci | File:Thermococcus gammatolerans.jpg | 0.5,0.44,0.8

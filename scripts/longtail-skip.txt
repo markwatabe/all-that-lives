@@ -1,0 +1,326 @@
+# Commons files that are the Wikidata lead image of some long-tail taxon but
+# are not a usable portrait of it.
+#
+#   File:Title.jpg  # why
+#
+# Found by looking over every tile (`sheets.mjs tail all`). The file name
+# filter in lib/longtail.mjs catches the systematic cases (numbered plates,
+# scans from named old works); these are the ones a name cannot give away.
+# Most are line drawings from old literature. Listed by file rather than by
+# taxon because the same picture is often the lead image of a genus, its
+# family and its order alike. A taxon whose lead image is listed gets no
+# photo of its own; its territory is still on the map, under its parent's.
+
+File:Toxorhina fuscolimbata.jpg  # drawing
+File:XenopsyllaCheopis.jpg  # drawing
+File:Figulus daitoensis by OpenCage.jpg  # museum label with a small specimen
+File:NemopteridaeBMNH.jpg  # drawing
+File:Kieffer - Epyris Niger male.png  # drawing
+File:Modelo de desarrollo en Copidosoma floridanum.png  # diagram
+File:Anaphes (10.3897-zookeys.675.12713) Figures 6–8.jpg  # journal figure of body parts
+File:Dryinidae.png  # drawing
+File:Colocania occidentalis (10.3897-zookeys.780.26753) Figures 19–24.jpg  # journal figure of body parts
+File:50-Indian-Insect-Life - Harold Maxwell-Lefroy - Machaerota-planitiae.jpg  # drawing
+File:Helotrephes indicus FBI.jpg  # drawing
+File:Belostoma indicum.jpg  # drawing
+File:Holothrips speciossissimus.png  # specimen label, no animal
+File:Hoplothrips magnaccai (10.3897-zookeys.722.22131) Figures 7–12.jpg  # journal figure of body parts
+File:Embia major.jpg  # drawing
+File:Monstrilla longiremis.jpg  # drawing
+File:Lernanthropus brevoortiae.png  # drawing
+File:CladoceraTrunkLimbs.png  # drawing
+File:Aspidophryxus peltatus.png  # drawing
+File:Cytheridea Mivart.png  # drawing
+File:CypridinaMediterranea.png  # drawing
+File:Sason robustum and its nest.jpg  # drawing
+File:Broteochactas nitidus.jpg  # drawing
+File:EatoniaScopuliferaCambridge.jpg  # drawing
+File:Poecilophysis kerguelenensis 1876 - detail.jpg  # drawing
+File:Myobia-musculi-rodent-mite.jpg  # annotated diagram
+File:Acaroceras galapagoensis.jpg  # diagram
+File:Acari, Myriopoda et Scorpiones hucusque in Italia reperta (fasc.65 (1892)) (14581063057).jpg  # drawing
+File:Pycnogonida Nymphon s Sars.png  # drawing
+File:Kinorhyncha.png  # diagram
+File:Mitra-mitra.jpg  # drawing
+File:Cystiscus.jpg  # drawing
+File:Marginelliform animal type4 12.jpg  # drawing
+File:Gibberula.jpg  # drawing
+File:Martini-and-Chemnitz-001.jpg  # book plate
+File:Cowries sets on Igba Osun.jpg  # an object decorated with shells, not the animal
+File:HelmnthglyptTudicltExBnny16.jpg  # drawing
+File:Saltocuna particula (from Hedley, 1902).png  # drawing
+File:Anthobothrium cornucopia.jpg  # drawing
+File:Echinoplectanum laeve body.jpg  # drawing
+File:Gyrodactylus alexanderi on Gasterosteus aculeatus.jpg  # drawing
+File:Heteromicrocotyloides megaspinosus Body.jpg  # drawing
+File:Microcotyle angelichthys (Microcotylidae) in MacCallum Further notes on the genus Microcotyle 1913.jpg  # drawing
+File:Loxosoma singulare in Keferstein 1862.jpg  # drawing
+File:Homaloptera zollingeri Bleeker.jpg  # drawing
+File:Allman fig (QJMS 1873).jpg  # drawing
+File:Dicyema macrocephalum.png  # drawing
+File:Solanum tuberosum 'Nicola', aardappel.jpg  # a potato, not the fungus
+File:Periconia glaucocephala.jpg  # drawing
+File:Bulletin de la Société mycologique de France (15871385188).jpg  # book plate
+File:Pestalotia pezizoides De Not. (1839).png  # drawing
+File:2013-03-25 Peroneutypa scoparia (Schwein.) Carmarán & A.I. Romero 318218.jpg  # a landscape, not the fungus
+File:Cylindrosporium fruit spot.jpg  # drawing
+File:Phyllactinia guttata 1890.jpg  # drawing
+File:Coloured Figures of English Fungi or Mushrooms - t. 393.jpg  # book plate
+File:Annual report of the Cornell University Agricultural Experiment Station, Ithaca, N.Y (18242549250).jpg  # book figure
+File:Harmonia.axyridis.with.Laboulbeniales.jpg  # the host insect, not the fungus
+File:Graphium sp. fruiting bodies.jpg  # drawing
+File:K7725-1-sm.jpg  # a person holding a culture dish
+File:Nsr-slika-338.png  # drawing
+File:Marcgravia umbellata GS388.png  # drawing
+File:Manihot salicifolia Pohl10.jpg  # drawing
+File:Mourera fluviatilis.jpg  # drawing
+File:Dalbergia sissoo Bra24.png  # drawing
+File:Didymeles.jpg  # drawing
+File:Phreatia limenophylax (as Eria limenophylax)-Xenia 2-130 (1874).jpg  # drawing
+File:Glomera erythrosma.jpg  # drawing
+File:Ectocarpus siliculosus.jpg  # drawing
+File:Mischococcus Nägeli 1849.jpg  # drawing
+File:Tribonema marinum Feldmann 1941.jpg  # drawing
+File:G bulloides Brady 1884.jpg  # drawing
+File:General physiology; an outline of the science of life (1899) (14596269528).jpg  # book figure
+File:Amphidinium sulcatum.jpg  # diagram
+
+# second review: the photos admitted when tiles stopped needing 600 px sources
+File:Acerantomon doderoi.jpg  # drawing
+File:Pilotrichum luciae.jpg  # herbarium specimen with a museum label
+File:Ophiomyia lantanae from CSIRO.jpg  # drawing
+File:Tectodamaeus wulongensis.jpg  # drawing
+File:Phycis blennoides.jpg  # drawing
+File:Fluxinella discula 001.jpg  # drawing
+File:Pteromalus puparum.jpg  # drawing
+File:Peneroplis planatus.jpg  # drawing
+File:Orthezia urticae from CSIRO.jpg  # drawing
+File:Scirus pallidus 1876.jpg  # drawing
+File:Macvicaria mutovitellina.JPG  # drawing
+File:Bucephalus EncBrit1911.png  # drawing
+File:Peripsocus milleri.jpg  # a wing only
+File:Acrochaetium minutissimum Crouan.jpg  # herbarium page, mostly blank
+File:Bruchophagus roddi.jpg  # drawing
+File:Thyasira gouldi (from Sars, 1878).png  # drawing
+File:Thaumalea testacea adult (from Walker).png  # drawing
+File:Gastrocopta armifera shell.jpg  # drawing
+File:Lonchaea chorea.jpg  # drawing
+File:Molgula oculata 001.png  # drawing
+File:Wood-1 X-16 Yoldia lanceolata.jpg  # drawing
+File:Tubulipora flabellaris 001.png  # drawing
+File:EpimeraParasiticaOrigDrawingSars.png  # drawing
+File:COLLECTIE TROPENMUSEUM Argostemma montanum. Rubiceae tussen varens Tjibodas TMnr 10006380.jpg  # old black-and-white photo; the plant is barely visible
+File:Olpium pallipes.jpg  # drawing
+File:Chelyosoma macleayanum 001.png  # drawing
+File:JapyxLefroy.jpg  # drawing
+File:Location speciments Neochromadora.png  # a world map
+File:035 Macromitrium japonicum minogoke.jpg  # book figure
+File:Notaspis Corynopus (Hermann, 1804).png  # drawing
+File:Argulus foliaceus 2.jpg  # drawing
+File:Scenop.jpg  # drawing
+File:Mspinacurvatura.jpg  # blurred micrograph of a body part
+File:Cupriavidus necator.jpg  # a person holding a culture dish
+File:Campodea redii.jpg  # drawing
+File:Asteiidae.jpg  # drawing
+File:Sonerila margaritacea.png  # drawing
+File:L Orthocladiinae head explained.jpg  # annotated diagram
+File:Calathura norvegica.png  # drawing
+File:1911 Britannica-Arachnida-Garypus litoralis.png  # diagram
+File:Echiniscus sp.jpg  # drawing
+File:Bouvardia.jpg  # plate of flower parts
+File:Phaleria capitata Jack (SUWA-SUWA).jpg  # collage of plant products
+File:Drapetis brevior fbi.jpg  # drawing
+File:Anicetus communis.jpg  # drawing
+File:Leptoconops spp. from CSIRO.jpg  # drawing
+File:Volvarina.jpg  # drawing
+File:Ancylosis calcariella.JPG  # drawing
+File:WillistonPiophilidae2.jpg  # drawing
+File:Anolacia aperta (Lister).jpg  # drawing
+File:Sculptaria sculpturata shell.png  # drawing
+File:Testacella haliotidea.jpg  # drawing
+File:Austrogammarus australis.JPG  # drawing
+
+File:Pontobdella muricata.jpg  # museum label with a small specimen
+File:Idris (10.3897-zookeys.811.29725) Figures 10–13.jpg  # journal figure of body parts
+
+# third review: the doubtful ones among the photos for groups of 30 to 119 tips
+File:La flore algologique des régions antarctiques et subantarctiques (1912) (14780855412).jpg  # plate
+File:Isoptera sandias 02.jpg  # drawing
+File:Coleoptera2RobinsonPZSL1866.jpg  # plate of many small figures
+File:Alger, Ecklonia bicyclis, Nordisk familjebok.png  # drawing
+File:Syngonium podophyllum DPR.png  # drawing
+File:Acari, Myriopoda et Scorpiones hucusque in Italia reperta (1892) (16149610653).jpg  # plate
+File:Annals of the South African Museum - Annale van die Suid-Afrikaanse Museum (1966) (18417072691).jpg  # book plate
+File:Pseudococculina rugosoplicata 001.jpg  # drawing
+File:Hydrus Stokesii (Discoveries in Australia).jpg  # drawing
+File:Joannis Hedwig01.jpg  # drawing
+File:Rhodospatha latifolia DPR.png  # drawing
+File:Hydnophytum formicarum 001.jpg  # drawing
+File:Eugerres lineatus.jpg  # drawing
+File:The British Woodlice 64.png  # drawing
+File:Coryne eximia, planoblast (from Allman, 1872).png  # drawing
+File:Lymexylon navale.jpg  # drawing
+File:Colaconema caespitosum Crouan.jpg  # herbarium page, mostly blank
+File:Cubaris insularis Searle, 1922.png  # drawing
+File:Vulgichneumon bimaculatus (Schrank, 1776).png  # drawing
+File:Stenoptera acuta - Gomphichis viscosa (as Stenoptera viscosa) - Flora Brasiliensis 3-4-59.jpg  # drawing
+File:Scopelogadus mizolepis mizolepis.jpg  # drawing
+File:WhipscorpLyd.png  # drawing
+File:FreeImagefromCSIROEnto AustralianInsectCommonNames Abacarus-hystrix.jpg  # drawing
+File:Samariscus corallinus.jpg  # drawing
+File:Riedelia curviflora.jpg  # drawing
+File:Sphacelaria radicans Crouan.jpg  # herbarium page, mostly blank
+File:Gohieria fusca.png  # drawing
+File:British sea-weeds - drawn from Professor Harvey's "Phycologia Britannica" (1872) (19797832143).jpg  # plate
+File:Parapagurus pilosimanus.png  # drawing
+File:Harvard botanical memoirs (16265770077).jpg  # book plate
+File:Anisolabis maritima.png  # drawing
+File:Carteria.jpg  # drawing
+File:Alphonsea madraspatana Govindoo.jpg  # drawing
+File:Pygopus lepidopodus.jpg  # drawing
+File:CocotropusRoseus.png  # drawing
+File:Erythrotrichia carnea Crouan.jpg  # herbarium page, mostly blank
+File:NIE 1905 Fishkiller.jpg  # drawing
+File:I copepodi harpacticoidi del golfo di Genova (Tav. I) (7166717511).jpg  # plate of many small figures
+File:Paratachardina decorella from CSIRO.jpg  # drawing
+File:Microsporaceae.jpg  # plate
+File:Fächerflügler.png  # drawing
+File:Odontosyllis enopla (YPM IZ 098088) 026.jpeg  # tissue section
+File:Culcasia arum-1906.jpg  # drawing
+File:Termitodesmus ceylonicus dorsal.png  # drawing
+File:Anabas testudineus Day.png  # drawing
+File:ProcZoolSocLond1908PlateIX.jpg  # plate of many small figures
+File:Baseodiscus mexicanus (from Bürger, 1893).png  # drawing
+File:Hyperaulax ridleyi shell.png  # drawing
+File:Illustrations of diurnal Lepidoptera 68.jpg  # plate of many small figures
+File:Pnigalio mediterraneus g1.jpg  # drawing
+File:Anacithara brevicostata 001.jpg  # drawing
+File:Puncturella Noachina (Sowerby).jpg  # drawing
+File:Arbejder fra den Botaniske have i København (1902) (19562868559).jpg  # drawing
+File:Flickr - BioDivLibrary - n224 w1150 (1).jpg  # plate
+File:Compsopogon 1.jpg  # drawing
+File:The botanical magazine = Shokubutsugaku zasshi (1901) (20374970866).jpg  # book plate
+File:Paramigas subrufus 1895.jpg  # drawing
+File:Kibara ellipsoidea Merr nmnhbotany 2111124 NMNH-00099004-000001.jpg  # herbarium specimen
+File:Capoeta capoeta capoeta1.jpg  # drawing
+File:Actephila excelsa v. javanica (Pimelodendron dispersa, IT) L242729 (8003413827).jpg  # herbarium specimen
+File:Meyers b11 s0790 b2.png  # drawing
+File:Proales daphnicola.png  # drawing
+File:Sminthurusviridis PublicDomainImage.jpg  # drawing
+File:Head of the Pimelodus Auratus (1878) - TIMEA.jpg  # drawing
+File:Cosmophasis.obscura.keyserling.jpg  # drawing
+File:Pseudophilautus adspersus.jpg  # drawing
+File:Vitrina pellucida by Jewitt.jpg  # drawing
+File:Plumatella repens 001.png  # drawing
+File:Macrostemum ulmeri.jpg  # museum labels with a small specimen
+File:Typhloreicheia-2.jpg  # drawing
+File:Magellania flavescens 002.png  # drawing
+File:Microcotyle donavini (Microcotylidae) Body (Euzet & Marc).png  # drawing
+File:Lampyris noctiluca, Nordisk familjebok.png  # drawing
+File:Acari, Myriopoda et Scorpiones hucusque in Italia reperta (1886) (16768362611).jpg  # plate
+File:SeitzFaunaAfricanaXIIITaf27.jpg  # plate of many small figures
+File:The freshwater fishes of British Guiana, including a study of the ecological grouping of species and the relation of the fauna of the plateau to that of the lowlands (1912) (14780012385).jpg  # plate
+File:Cynapes baptizatus pt168.jpg  # drawing
+File:Longiflagrum amphibium.png  # drawing
+File:Doridicola agilis Leydig 1853 female underside.jpg  # drawing
+File:Curtonotidae Macquart.jpg  # drawing
+File:Monogenea 120 Page 041 Amphipolycotyle chloroscombrus Hargis, 1957 Gastrocotylidae.png  # drawing
+File:Eatoniella huttoni 001.jpg  # drawing
+File:Seguenzia elegans 001.jpg  # drawing
+File:NSRW Gloeocapsa.jpg  # drawing
+File:Discinisca lamellosa 001.png  # drawing
+File:Atlas der baumarten von Java (Figur 403) BHL47163207.jpg  # book plate
+File:Snake mite.jpg  # drawing
+File:Leptosynapta MKL Bd. 8 1890 (130918964).jpg  # drawing
+File:Acari, Myriopoda et Scorpiones hucusque in Italia reperta (fasc.80 (1897)) (14598486408).jpg  # plate
+File:WillistonPediciaEtSeqcr.jpg  # drawing
+File:Gartenflora (11838347113).jpg  # drawing
+File:Onchidiopsis glacialis.png  # drawing
+File:Arthropterus cerapteroides.JPG  # drawing
+File:British fresh-water algae, exclusive of Desmidieae and Diatomaceae (1882-1884) (19797181613).jpg  # plate
+File:Leucochloridium paradoxum.jpg  # drawing
+File:Typhula-quisquiliaris Sowerby crop.jpg  # drawing
+File:Rivularia nitida.jpg  # drawing
+File:Synchaeta pectinata.jpg  # drawing
+File:Aphelinus mali.jpg  # drawing
+File:Taeniothrips inconsequens.jpg  # drawing
+File:Elytrurus caudatus.jpg  # drawing
+File:Die pilze, eine einführung in die kenntnis ihrer formenreihen (1912) (20931573072).jpg  # book plate
+File:Coloured Figures of English Fungi or Mushrooms - t. 357.jpg  # book plate
+File:Common Spiders U.S. 012-3.png  # drawing
+File:PMC4106094 zookeys-423-001-g002.jpg  # journal figure of many small specimens
+File:Choristella tenera 001.jpg  # drawing
+File:Pilina unguis.jpg  # drawing
+File:Brockhaus and Efron Encyclopedic Dictionary b30 715-2.jpg  # book plate
+File:Glyptothorax lonah Day.jpg  # drawing
+File:Rhizoclonium riparium Crouan.jpg  # herbarium page, mostly blank
+File:Alger, Alaria dolichorhachis, Nordisk familjebok.png  # drawing
+File:Antithamnion cruciatum 1 Crouan.jpg  # herbarium page, mostly blank
+File:Aglaothamnion bipinnatum Crouan.jpg  # herbarium page, mostly blank
+File:British fresh-water algae, exclusive of Desmidieae and Diatomaceae (1882-1884) (20409523652).jpg  # plate
+File:Ochromonas (Chrysophyceae).png  # drawing
+File:Hyloniscus vividus.png  # drawing
+File:Polydora ciliata and Callianira hexagona.jpg  # drawing
+File:HYME Braconidae Dolichogenidea tasmanica.png  # drawing
+File:Calyptrosphaera insignis in Schiller 1913.JPG  # drawing
+File:Siparuna guianensis.jpg  # drawing
+File:Hypnea musciformis.jpg  # drawing
+File:Acari, Myriopoda et Scorpiones hucusque in Italia reperta (1888) (16583369429).jpg  # plate
+File:Platycarpum orenocense 104-gray-cropped.jpg  # drawing
+File:Chlorococcum infusionum.jpg  # plate
+File:Leiothrix flavescens var alpina Moldenke nmnhbotany 2144024 NMNH-00088421-000001.jpg  # herbarium specimen
+File:The British Woodlice 54.png  # drawing
+File:Illustrations of new species of exotic butterflies (Heliconidae- Ithomia VI) II.jpg  # plate of many small figures
+File:Sibogita geometrica in Maas 1905.jpg  # drawing
+File:Salpingoeca sp..jpg  # drawing
+File:(Forsteronia), da Coleção Brasiliana Iconográfica.jpg  # herbarium specimen
+File:Blaste tillyardi.jpg  # a wing only
+File:Abuta selloana.jpg  # drawing
+File:Gaya aurea (Turpin).jpg  # drawing
+File:Laemonema barbatulum.jpg  # drawing
+File:Serrata Jousseaume.jpg  # drawing
+File:Persicula-persicula-001.jpg  # drawing
+File:Plesiocystiscus.jpg  # drawing
+File:Granulina.jpg  # drawing
+File:Haplocochlias compactus 001.jpg  # drawing
+File:Vitrinella ponceliana 001.jpg  # drawing
+File:Parviturbo fenestratus 001.jpg  # drawing
+File:Cyclostrema amabile 002.jpg  # drawing
+File:Cerambycidae of Northern Asia (Page 265) BHL32145665.jpg  # page of text
+File:Austropsocus viridis.jpg  # a wing only
+File:1-Tydeus female dors DIC40 BMOC 07-0807-004.jpg  # annotated diagram
+File:Anisitsiella aculeata in Daday 1905.jpg  # drawing
+File:Filaria martis.jpg  # drawing
+File:Harvard botanical memoirs (16264313520).jpg  # book plate
+File:The algae of the fresh waters of Connecticut (1908) (17946711612).jpg  # book plate
+File:Polish cochineal.jpg  # plate
+File:Barichneumon scopanator Tereshkin, 2004.png  # drawing
+File:Melanichneumon melanarius (Wesmael, 1845).png  # drawing
+File:Aoplusochropis.JPG  # museum labels with a small specimen
+File:Apirocalus gestroi.jpg  # drawing
+File:Marginelliform animal type3 9.jpg  # drawing
+File:Abuta rufescens.jpg  # drawing
+File:Pycnophlebia speciosa.JPG  # fossil, barely visible
+File:Attenuata schoutanica.jpg  # drawing
+
+# Good photos that the automatic check for line drawings would leave out:
+# pale micrographs, and a botanical print with hardly any colour left in it.
+keep File:Candida albicans.jpg  # micrograph
+keep File:Gymnodinium sp.jpg  # micrograph
+keep File:Trypanosoma cruzi crithidia.jpeg  # stained micrograph
+keep File:Aeromonas hydrophila.jpg  # Gram stain
+keep File:Neisseria meningitidis (cropped).png  # Gram stain
+keep File:Goodenia ramosissima-Sowerby.jpg  # coloured botanical print
+keep File:15 3klein2.jpg  # micrograph
+keep File:Achnanthes minutissima.jpeg  # micrograph
+keep File:Aleuropteryx loewii.jpg  # photo of a pale insect on grey
+keep File:Cylindrotoma distinctissima.jpg  # photo of a crane fly on white
+keep File:Diatoma mesedon.jpeg  # micrograph
+keep File:Flat-faced Longhorn Beetle - Urgleptes signatus, Woodbridge, Virginia.jpg  # photo on a white wall
+keep File:Lacrymaria olor with extended proboscis.jpg  # micrograph
+keep File:Myrionecta rubra.jpg  # micrograph
+keep File:Peptostreptococcus spp 01.jpg  # Gram stain
+keep File:Prorocentrum micans.jpg  # micrograph
+keep File:Pseudonitzschia seriata.jpg  # micrograph
+keep File:Schistosomal cercaria.jpg  # micrograph
+keep File:Skeletonema costatum.jpg  # micrograph

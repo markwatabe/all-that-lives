@@ -1,0 +1,2923 @@
+// All Living Things: a WebGL map of every species in the Open Tree of Life.
+//
+// Each species is one hexagonal cell; cells follow a space-filling curve in
+// tree order, so every clade is a contiguous territory. The largest divisions
+// are continents, with water between them, standing in a row from the simplest
+// life in the west to the most complex in the east. The regions and the
+// largest continents are named on the map; photos mark everything inside them.
+
+import { Camera, type Box, type View } from './camera';
+import {
+	BASE,
+	cladeAt,
+	decodeClades,
+	fetchBytes,
+	fetchJson,
+	fetchText,
+	unpackMap,
+	type Clades,
+	type Credit,
+	type Medallion,
+	type Meta,
+} from './data';
+import { edgeDip, edgeStyles, edgeWaves, MAX_LEVEL, PROFILE_SIZE, shadowReach, webProfile, type EdgeStyle } from './edge';
+import { AtlasSearch, type SearchResult } from './search';
+import { COPY_FS, LINK_FS, LINK_VS, MAP_FS, MEDAL_FS, MEDAL_VS, QUAD_VS } from './shaders';
+import { discCap } from './shared/discs.js';
+import { layoutCells, SQRT3_2 } from './shared/gosper.js';
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const smoothstep = (a: number, b: number, v: number) => {
+	const t = clamp((v - a) / (b - a), 0, 1);
+	return t * t * (3 - 2 * t);
+};
+const fmt = new Intl.NumberFormat('en-US');
+
+/** An external link, or plain text when the address (which comes from photo metadata) is not a web URL. */
+function extLink(href: string | undefined, text: string): HTMLAnchorElement | string {
+	if (!href || !/^https?:\/\//i.test(href)) return text;
+	const a = document.createElement('a');
+	a.href = href;
+	a.target = '_blank';
+	a.rel = 'noopener';
+	a.textContent = text;
+	return a;
+}
+const slug = (key: string) => key.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+// ───────────────────────── WebGL helpers ─────────────────────────
+
+function compile(gl: WebGL2RenderingContext, type: number, src: string) {
+	const sh = gl.createShader(type)!;
+	gl.shaderSource(sh, src);
+	gl.compileShader(sh);
+	if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+		throw new Error('Shader compile failed: ' + gl.getShaderInfoLog(sh));
+	}
+	return sh;
+}
+
+function link(gl: WebGL2RenderingContext, vs: string, fs: string) {
+	const p = gl.createProgram()!;
+	gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+	gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+	gl.linkProgram(p);
+	if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Program link failed: ' + gl.getProgramInfoLog(p));
+	return p;
+}
+
+function uniforms<T extends string>(gl: WebGL2RenderingContext, p: WebGLProgram, names: T[]) {
+	const out = {} as Record<T, WebGLUniformLocation | null>;
+	for (const n of names) out[n] = gl.getUniformLocation(p, n);
+	return out;
+}
+
+/** Mip chain where each texel is the maximum of the alpha it covers (borders must survive zooming out). */
+function alphaMaxMips(base: Uint8Array, w: number, h: number) {
+	const levels: { data: Uint8Array; w: number; h: number }[] = [];
+	let src = base;
+	let sw = w;
+	let sh = h;
+	while (sw > 1 || sh > 1) {
+		const nw = Math.max(1, sw >> 1);
+		const nh = Math.max(1, sh >> 1);
+		const out = new Uint8Array(nw * nh * 4);
+		for (let y = 0; y < nh; y++) {
+			const y0 = Math.min(sh - 1, y * 2);
+			const y1 = Math.min(sh - 1, y * 2 + 1);
+			const y2 = y === nh - 1 ? sh - 1 : y1; // odd sizes: fold the stray last row in
+			for (let x = 0; x < nw; x++) {
+				const x0 = Math.min(sw - 1, x * 2);
+				const x1 = Math.min(sw - 1, x * 2 + 1);
+				const x2 = x === nw - 1 ? sw - 1 : x1;
+				let m = 0;
+				for (const yy of [y0, y1, y2]) {
+					const rowOff = yy * sw;
+					const a = src[(rowOff + x0) * 4 + 3];
+					const b = src[(rowOff + x1) * 4 + 3];
+					const c = src[(rowOff + x2) * 4 + 3];
+					if (a > m) m = a;
+					if (b > m) m = b;
+					if (c > m) m = c;
+				}
+				out[(y * nw + x) * 4 + 3] = m;
+			}
+		}
+		levels.push({ data: out, w: nw, h: nh });
+		src = out;
+		sw = nw;
+		sh = nh;
+	}
+	return levels;
+}
+
+// ───────────────────────── small geometry helpers (label placement) ─────────────────────────
+
+interface Rect {
+	x0: number;
+	y0: number;
+	x1: number;
+	y1: number;
+}
+
+const rectsMeet = (a: Rect, b: Rect, pad = 0) => a.x0 - pad < b.x1 && a.x1 + pad > b.x0 && a.y0 - pad < b.y1 && a.y1 + pad > b.y0;
+
+function segmentHitsCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number) {
+	const dx = x1 - x0;
+	const dy = y1 - y0;
+	const len2 = dx * dx + dy * dy || 1;
+	const t = clamp(((cx - x0) * dx + (cy - y0) * dy) / len2, 0, 1);
+	const px = x0 + t * dx - cx;
+	const py = y0 + t * dy - cy;
+	return px * px + py * py < r * r;
+}
+
+function segmentsCross(a: number[], b: number[]) {
+	const side = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
+	const d1 = side(b[0], b[1], b[2], b[3], a[0], a[1]);
+	const d2 = side(b[0], b[1], b[2], b[3], a[2], a[3]);
+	const d3 = side(a[0], a[1], a[2], a[3], b[0], b[1]);
+	const d4 = side(a[0], a[1], a[2], a[3], b[2], b[3]);
+	return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+function segmentHitsRect(s: number[], r: Rect) {
+	const inside = (x: number, y: number) => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1;
+	if (inside(s[0], s[1]) || inside(s[2], s[3])) return true;
+	return (
+		segmentsCross(s, [r.x0, r.y0, r.x1, r.y0]) ||
+		segmentsCross(s, [r.x1, r.y0, r.x1, r.y1]) ||
+		segmentsCross(s, [r.x1, r.y1, r.x0, r.y1]) ||
+		segmentsCross(s, [r.x0, r.y1, r.x0, r.y0])
+	);
+}
+
+// ───────────────────────── types ─────────────────────────
+
+interface Medal {
+	m: Medallion;
+	/** largest on-screen radius on a full-size screen, in CSS pixels */
+	cap: number;
+	/**
+	 * How many other photo groups contain this one, and what follows from it
+	 * (see edge.ts): the ripples round the photo's edge, how far they dip in,
+	 * and how far its shadow reaches, in CSS pixels.
+	 */
+	depth: number;
+	waves: number;
+	dip: number;
+	reach: number;
+	/**
+	 * The web of photos: the nearest group around this one that has a photo on
+	 * the map (none for the outermost), the groups this one is that for, and
+	 * which way the parent's photo lies from this one, in radians.
+	 */
+	parent: Medal | null;
+	kids: Medal[];
+	up: number;
+	/** half the stretch of its parent's edge that its line has to itself, in radians, as last laid out: little, where the parent has a crowd of children that way */
+	room: number;
+	/** eases to 1 once the zoom reaches the level at which the photo appears, whether or not it is on screen */
+	live: number;
+	/** eases to 1 while the line up to its parent is one of those that lead down to the selection */
+	lit: number;
+	/** this photo's row in the texture of web-style outlines, and a fingerprint of the lines last laid out there */
+	row: number;
+	stamp: number;
+	alpha: number;
+	hover: number;
+	/** eases to 1 while this group is the selection */
+	sel: number;
+	/** 0 = plain disc, 1 = photo; eases in when the texture arrives */
+	photo: number;
+	sx: number;
+	sy: number;
+	rpx: number;
+	tint: [number, number, number];
+}
+
+interface Target {
+	/** species interval [a, b) in map order */
+	a: number;
+	b: number;
+	label: string;
+	sci: string | null;
+	medal: Medal | null;
+	species: boolean;
+	box: Box | null;
+}
+
+interface Tex {
+	tex: WebGLTexture;
+	used: number;
+}
+type Slot = Tex | 'loading' | 'failed';
+
+/** One of the names written on the map. */
+interface Callout {
+	md: Medal;
+	el: HTMLButtonElement;
+	/** nested inside another named area: set smaller */
+	sub: boolean;
+	/** a region: named beneath its land, on a rule that spans it */
+	span: boolean;
+	/** a continent that is named and not pictured: its line runs to its coast */
+	land: boolean;
+	/** size of the name, in CSS pixels */
+	w: number;
+	h: number;
+	/** whether it has a place (an area's name with no room on this screen is left out) */
+	set: boolean;
+	/** an area's name: the far end of its line, out in the water (cells), and the corner of the name from there (CSS pixels) */
+	px: number;
+	py: number;
+	ox: number;
+	oy: number;
+	/** where its line starts: the middle of the area's photo or, for a continent that has none, a point of its coast (cells) */
+	ax: number;
+	ay: number;
+	/** how long that line was at the opening view, in CSS pixels */
+	reach: number;
+	/** the name's box on screen as last drawn, for pointing at it */
+	box: Rect | null;
+	/** what it is drawn with besides: a line and a dot, or a region's rule (a tick and a length each side of the name) */
+	marks: SVGElement[];
+	/** the transform last written to it */
+	at: string;
+}
+
+/** What Wikipedia has on a name: used for species, which have no photo of their own here. */
+interface WikiHit {
+	query: string;
+	title: string | null;
+	thumb: string | null;
+	page: string | null;
+	more: { src: string; alt: string }[];
+}
+
+// ───────────────────────── the app ─────────────────────────
+
+export async function startAtlas(root: HTMLElement) {
+	const canvas = root.querySelector<HTMLCanvasElement>('canvas')!;
+	const tip = root.querySelector<HTMLElement>('.tip')!;
+	const trail = root.querySelector<HTMLElement>('.trail')!;
+	const path = root.querySelector<HTMLElement>('.path')!;
+	const card = root.querySelector<HTMLElement>('.card')!;
+	const callouts = root.querySelector<HTMLElement>('.callouts')!;
+	const leaders = root.querySelector<SVGSVGElement>('.callouts svg')!;
+	const panel = root.querySelector<HTMLElement>('.panel')!;
+	const loading = root.querySelector<HTMLElement>('.loading')!;
+
+	// Photos come from a storage bucket (the page says which); the map data comes with the site.
+	const IMG = (root.dataset.photos || `${BASE}img/`).replace(/\/*$/, '/');
+	/** Where a long-tail group's own photo tile lives (its key is "ott<id>"). */
+	const tileUrl = (key: string) => `${IMG}t/${key.slice(3)}.webp`;
+
+	const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+	if (!gl) {
+		loading.dataset.state = 'error';
+		loading.textContent = 'This page needs WebGL 2, which this browser does not provide.';
+		return;
+	}
+	const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+
+	// ── render scheduling (declared first: textures may arrive before the map data does)
+	let raf = 0;
+	let last = 0;
+	let ready = false;
+	let frameNo = 0;
+	function requestRender() {
+		if (ready && !raf) raf = requestAnimationFrame(frame);
+	}
+
+	// ── photo textures
+	const pages = new Map<number, Slot>();
+	const heroes = new Map<string, Slot>();
+	const tiles = new Map<string, Slot>();
+	let heroLoads = 0;
+	let tileLoads = 0;
+
+	async function loadTexture(url: string): Promise<WebGLTexture> {
+		const res = await fetch(url);
+		if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+		const bmp = await createImageBitmap(await res.blob());
+		const tex = gl!.createTexture()!;
+		gl!.bindTexture(gl!.TEXTURE_2D, tex);
+		gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA8, gl!.RGBA, gl!.UNSIGNED_BYTE, bmp);
+		gl!.generateMipmap(gl!.TEXTURE_2D);
+		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
+		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
+		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+		if (aniso) gl!.texParameterf(gl!.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+		bmp.close();
+		return tex;
+	}
+
+	function evict<K>(cache: Map<K, Slot>, max: number) {
+		const live = [...cache.entries()].filter((e): e is [K, Tex] => typeof e[1] === 'object');
+		if (live.length <= max) return;
+		live.sort((a, b) => a[1].used - b[1].used);
+		for (const [k, t] of live.slice(0, live.length - max)) {
+			if (t.used >= frameNo - 2) continue;
+			gl!.deleteTexture(t.tex);
+			cache.delete(k);
+		}
+	}
+
+	function pageTex(p: number): Tex | null {
+		const t = pages.get(p);
+		if (t && typeof t === 'object') {
+			t.used = frameNo;
+			return t;
+		}
+		if (!t) {
+			pages.set(p, 'loading');
+			loadTexture(`${IMG}atlas-${p}.webp`)
+				.then((tex) => {
+					pages.set(p, { tex, used: frameNo });
+					evict(pages, 10);
+					requestRender();
+				})
+				.catch(() => pages.set(p, 'failed'));
+		}
+		return null;
+	}
+
+	function heroTex(key: string): Tex | null {
+		const t = heroes.get(key);
+		if (t && typeof t === 'object') {
+			t.used = frameNo;
+			return t;
+		}
+		if (!t && heroLoads < 6) {
+			heroes.set(key, 'loading');
+			heroLoads++;
+			loadTexture(`${IMG}hero/${slug(key)}.webp`)
+				.then((tex) => {
+					heroes.set(key, { tex, used: frameNo });
+					evict(heroes, 90);
+					requestRender();
+				})
+				.catch(() => heroes.set(key, 'failed'))
+				.finally(() => {
+					heroLoads--;
+					requestRender();
+				});
+		}
+		return null;
+	}
+
+	function tileTex(key: string): Tex | null {
+		const t = tiles.get(key);
+		if (t && typeof t === 'object') {
+			t.used = frameNo;
+			return t;
+		}
+		return null;
+	}
+
+	/** Fetches as many of the wanted tiles as the connection budget allows; the rest wait for the next frame. */
+	function loadTiles(wanted: string[]) {
+		for (const key of wanted) {
+			if (tileLoads >= 16) break;
+			if (tiles.has(key)) continue;
+			tiles.set(key, 'loading');
+			tileLoads++;
+			loadTexture(tileUrl(key))
+				.then((tex) => {
+					tiles.set(key, { tex, used: frameNo });
+					evict(tiles, 420);
+				})
+				.catch(() => {
+					tiles.set(key, 'failed');
+					// worth another try later (a dropped connection, say)
+					setTimeout(() => {
+						if (tiles.get(key) === 'failed') tiles.delete(key);
+					}, 30000);
+				})
+				.finally(() => {
+					tileLoads--;
+					requestRender();
+				});
+		}
+	}
+
+	// The opening view's photos all sit on the first thumbnail page: fetch it
+	// alongside the map data rather than after it.
+	pageTex(0);
+
+	// ── data
+	const [meta, medalData, colorLin, borderLin] = await Promise.all([
+		fetchJson<Meta>('data/meta.json'),
+		fetchJson<{ atlas: { cell: number; gutter: number; pageSize: number } | null; items: Medallion[] }>('data/medallions.json'),
+		fetchBytes('data/colors.bin.gz'),
+		fetchBytes('data/borders.bin.gz'),
+	]);
+	const W = meta.width;
+	const H = meta.height;
+	const N = meta.species;
+	// The map is several landmasses: the continents, and a few small islands.
+	const landmasses = meta.layout.landmasses;
+	const { col, row, width, height } = layoutCells(meta.layout.order, N, landmasses);
+	if (width !== W || height !== H) throw new Error('Layout mismatch between build and page');
+	/** The species, [from, to), that share a landmass (a continent or an island) with `rank`. */
+	const landmassOf = (rank: number): [number, number] => {
+		let k = landmasses.length - 1;
+		while (k > 0 && landmasses[k][0] > rank) k--;
+		return [landmasses[k][0], k + 1 < landmasses.length ? landmasses[k + 1][0] : N];
+	};
+	const grid = new Uint32Array(W * H); // species index + 1; 0 = ocean
+	for (let i = 0; i < N; i++) grid[row[i] * W + col[i]] = i + 1;
+	const { colors: colorBytes, borders: borderBytes } = unpackMap(W, H, col, row, grid, colorLin, borderLin);
+
+	// ── textures
+	const quadProg = link(gl, QUAD_VS, MAP_FS);
+	const medalProg = link(gl, MEDAL_VS, MEDAL_FS);
+	const mapU = uniforms(gl, quadProg, ['uRes', 'uCenter', 'uZoom', 'uGrid', 'uColor', 'uBorder', 'uIdx', 'uHover', 'uHoverAmt', 'uSelect', 'uPx']);
+	const linkProg = link(gl, LINK_VS, LINK_FS);
+	const medalU = uniforms(gl, medalProg, ['uRes', 'uTex', 'uProfile', 'uWeb', 'uPx']);
+	const copyProg = link(gl, QUAD_VS, COPY_FS);
+	const linkU = uniforms(gl, linkProg, ['uRes', 'uPx', 'uFlow', 'uMotion']);
+	const copyU = uniforms(gl, copyProg, ['uMap']);
+
+	const colorTex = gl.createTexture()!;
+	gl.bindTexture(gl.TEXTURE_2D, colorTex);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, colorBytes);
+	gl.generateMipmap(gl.TEXTURE_2D);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+	const borderTex = gl.createTexture()!;
+	gl.bindTexture(gl.TEXTURE_2D, borderTex);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, borderBytes);
+	const mips = alphaMaxMips(borderBytes, W, H);
+	mips.forEach((lv, i) => gl.texImage2D(gl.TEXTURE_2D, i + 1, gl.RGBA8, lv.w, lv.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, lv.data));
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, mips.length);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+	const idxTex = gl.createTexture()!;
+	gl.bindTexture(gl.TEXTURE_2D, idxTex);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, W, H, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, grid);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+	const blankTex = gl.createTexture()!;
+	gl.bindTexture(gl.TEXTURE_2D, blankTex);
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+
+	// ── geometry
+	const quadVao = gl.createVertexArray()!;
+	gl.bindVertexArray(quadVao);
+	const quadBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+	// (the same triangle serves both programs that fill the screen, wherever each looks for it)
+	for (const loc of new Set([gl.getAttribLocation(quadProg, 'aPos'), gl.getAttribLocation(copyProg, 'aPos')])) {
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+	}
+
+	const medalVao = gl.createVertexArray()!;
+	gl.bindVertexArray(medalVao);
+	const cornerBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+	const aCorner = gl.getAttribLocation(medalProg, 'aCorner');
+	gl.enableVertexAttribArray(aCorner);
+	gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 0, 0);
+	const instBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+	const INST = 17;
+	['aPlace', 'aUv', 'aStyle', 'aEdge', 'aRow'].forEach((name, i) => {
+		const loc = gl.getAttribLocation(medalProg, name);
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, name === 'aRow' ? 1 : 4, gl.FLOAT, false, INST * 4, i * 16);
+		gl.vertexAttribDivisor(loc, 1);
+	});
+	let instData = new Float32Array(INST * 256);
+
+	// the lines of the web style: one thin quad each, from a parent's photo to a child's
+	const linkVao = gl.createVertexArray()!;
+	gl.bindVertexArray(linkVao);
+	gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+	const lCorner = gl.getAttribLocation(linkProg, 'aCorner');
+	gl.enableVertexAttribArray(lCorner);
+	gl.vertexAttribPointer(lCorner, 2, gl.FLOAT, false, 0, 0);
+	const linkBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, linkBuf);
+	const LINK = 8;
+	['aEnds', 'aLook'].forEach((name, i) => {
+		const loc = gl.getAttribLocation(linkProg, name);
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, LINK * 4, i * 16);
+		gl.vertexAttribDivisor(loc, 1);
+	});
+	gl.bindVertexArray(null);
+	let linkData = new Float32Array(LINK * 256);
+
+	// ── camera
+	const cam = new Camera();
+	cam.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const worldBox: Box = [0, 0, W + 0.5, (H - 1) * SQRT3_2];
+	cam.bounds = worldBox;
+	const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
+	const narrow = () => cam.vw < 640;
+	/** Room the on-screen chrome needs: top, right, bottom, left. */
+	const inset = (): [number, number, number, number] => [narrow() ? 56 : 24, 12, narrow() ? 64 : 24, 12];
+	/** The same, leaving room for the panel that describes an opened group. */
+	const insetWithCard = (): [number, number, number, number] =>
+		narrow() ? [56, 12, 132, 12] : cam.vw < 900 ? inset() : [24, 12, 24, 276];
+	/** Room kept under the map at the opening view, where the name of a region with no photo of its own is written (see the names in the margin). */
+	const UNDER = medalData.items.some((m) => m.span && m.label) ? 26 : 0;
+	const homeView = () => {
+		const [top, right, bottom, left] = inset();
+		return cam.fit(worldBox, 0.04, [top, right, bottom + UNDER, left]);
+	};
+	/** Photos are drawn smaller on small screens. */
+	const discScale = () => clamp(Math.min(cam.vw, cam.vh) / 820, 0.55, 1);
+
+	// ── medallions
+	const atlasCfg = medalData.atlas;
+	/** Rows of web-style outlines given out so far (row 0 is kept flat, for photos with no lines). */
+	let rows = 1;
+	const toMedal = (m: Medallion): Medal => {
+		const c = Math.min(W - 1, Math.round(m.x));
+		const r = Math.min(H - 1, Math.round(m.y / SQRT3_2));
+		const o = (r * W + c) * 4;
+		return {
+			m,
+			cap: discCap(m.n, m.tier),
+			depth: 0,
+			waves: 0,
+			dip: 0,
+			reach: shadowReach(0),
+			parent: null,
+			kids: [],
+			up: 0,
+			room: Infinity,
+			live: 0,
+			lit: 0,
+			row: rows++,
+			stamp: -1,
+			alpha: 0,
+			hover: 0,
+			sel: 0,
+			photo: 0,
+			sx: 0,
+			sy: 0,
+			rpx: 0,
+			tint: [colorBytes[o] / 255, colorBytes[o + 1] / 255, colorBytes[o + 2] / 255],
+		};
+	};
+	/** Largest group first. */
+	const medals: Medal[] = medalData.items.map(toMedal);
+	const medalByRange = new Map<string, Medal>();
+	for (const md of medals) medalByRange.set(`${md.m.s}:${md.m.n}`, md);
+
+	/**
+	 * Works out how the photo groups nest. A group's depth is the number of
+	 * other photo groups that contain it, which is also the number of steps the
+	 * trail shows above it: the reach of its photo's shadow follows from that,
+	 * and so do the ripples round the photo when edges are drawn by depth. Its
+	 * parent is the nearest of those groups to have a photo on the map (the very
+	 * largest have none): that is where its line runs when they are drawn as a web.
+	 */
+	function nest() {
+		// parents before children, so that a group meets the ones around it first
+		const order = [...medals].sort((p, q) => p.m.s - q.m.s || q.m.n - p.m.n);
+		const around: Medal[] = []; // the groups containing the current one, outermost first
+		for (const md of medals) md.kids = [];
+		for (const md of order) {
+			while (around.length && around[around.length - 1].m.s + around[around.length - 1].m.n <= md.m.s) around.pop();
+			md.depth = around.length;
+			md.waves = edgeWaves(md.depth);
+			md.dip = edgeDip(md.waves);
+			md.reach = shadowReach(md.depth);
+			md.parent = null;
+			md.room = Infinity;
+			md.stamp = -1;
+			if (md.m.b !== undefined) {
+				for (let i = around.length - 1; i >= 0 && !md.parent; i--) if (around[i].m.b !== undefined) md.parent = around[i];
+			}
+			if (md.parent) {
+				md.parent.kids.push(md);
+				md.up = Math.atan2(md.parent.m.y - md.m.y, md.parent.m.x - md.m.x);
+			}
+			around.push(md);
+		}
+	}
+	nest();
+
+	// The smaller groups (a few thousand) follow once the map is up.
+	const moreLoaded = fetchText('data/more.json.gz')
+		.then((text) => {
+			for (const m of JSON.parse(text) as Medallion[]) {
+				const key = `${m.s}:${m.n}`;
+				if (medalByRange.has(key)) continue;
+				const md = toMedal(m);
+				medals.push(md);
+				medalByRange.set(key, md);
+			}
+			medals.sort((a, b) => b.m.n - a.m.n);
+			// A few of the smaller groups contain major ones, which now sit a level deeper.
+			nest();
+			findLineage();
+			trailKey = '?';
+			updateTrail();
+			requestRender();
+		})
+		.catch((err) => console.warn('Photos for smaller groups unavailable', err));
+
+	// ── clades and species names (arrive after first paint)
+	let clades: Clades | null = null;
+	let unnamed: Uint8Array | null = null;
+	const speciesChunks = new Map<number, string[] | Promise<void>>();
+
+	Promise.all([fetchBytes('data/nodes.bin.gz'), fetchText('data/names.txt.gz')])
+		.then(([bytes, text]) => {
+			const c = decodeClades(bytes, text);
+			// Curated groups that are not named taxa are stored as "=Label".
+			unnamed = new Uint8Array(c.count);
+			for (let i = 0; i < c.count; i++) {
+				if (c.names[i].charCodeAt(0) === 61) {
+					unnamed[i] = 1;
+					c.names[i] = c.names[i].slice(1);
+				}
+			}
+			clades = c;
+		})
+		.catch((err) => console.warn('Clade names unavailable', err));
+
+	function speciesName(rank: number): string | null {
+		const chunk = Math.floor(rank / meta.speciesChunk);
+		const got = speciesChunks.get(chunk);
+		if (Array.isArray(got)) {
+			const line = got[rank - chunk * meta.speciesChunk] ?? '';
+			if (line.charCodeAt(0) !== 126) return line;
+			if (!clades || !unnamed) return null;
+			let i = cladeAt(clades, rank);
+			while (i >= 0 && unnamed[i]) i = clades.parent[i];
+			return i >= 0 ? `${clades.names[i]} ${line.slice(1)}` : line.slice(1);
+		}
+		if (!got) {
+			speciesChunks.set(
+				chunk,
+				fetchText(`data/species/${chunk}.txt.gz`)
+					.then((text) => {
+						speciesChunks.set(chunk, text.split('\n'));
+						refreshHover();
+					})
+					.catch(() => {
+						speciesChunks.delete(chunk);
+					}),
+			);
+		}
+		return null;
+	}
+
+	/** Like speciesName, but waits for the data it needs instead of giving up. */
+	async function speciesNameLoaded(rank: number): Promise<string | null> {
+		for (let tries = 0; tries < 80; tries++) {
+			const name = speciesName(rank);
+			if (name !== null) return name;
+			const pending = speciesChunks.get(Math.floor(rank / meta.speciesChunk));
+			if (pending instanceof Promise) await pending;
+			else await new Promise((r) => setTimeout(r, 100)); // the clade table is still on its way
+		}
+		return null;
+	}
+
+	async function loadSpeciesRange(start: number, tips: number): Promise<{ rank: number; name: string }[]> {
+		const end = Math.min(N, start + tips);
+		const c0 = Math.floor(start / meta.speciesChunk);
+		const c1 = Math.floor(Math.max(start, end - 1) / meta.speciesChunk);
+		const pending: Promise<unknown>[] = [];
+		for (let c = c0; c <= c1; c++) {
+			const rank = c * meta.speciesChunk;
+			if (!Array.isArray(speciesChunks.get(c))) {
+				speciesName(rank);
+				const p = speciesChunks.get(c);
+				if (p instanceof Promise) pending.push(p);
+			}
+		}
+		if (pending.length) await Promise.all(pending);
+		const out: { rank: number; name: string }[] = [];
+		for (let r = start; r < end; r++) {
+			const nm = speciesName(r);
+			if (nm) out.push({ rank: r, name: nm });
+		}
+		return out;
+	}
+
+	// ── picking
+	function rankAt(wx: number, wy: number): number {
+		const rf = wy / SQRT3_2;
+		const qf = wx - 0.5 * rf;
+		const sf = -qf - rf;
+		let rq = Math.round(qf);
+		let rr = Math.round(rf);
+		const rs = Math.round(sf);
+		const dq = Math.abs(rq - qf);
+		const dr = Math.abs(rr - rf);
+		const ds = Math.abs(rs - sf);
+		if (dq > dr && dq > ds) rq = -rr - rs;
+		else if (dr > ds) rr = -rq - rs;
+		const c = rq + (rr >> 1);
+		if (c < 0 || rr < 0 || c >= W || rr >= H) return -1;
+		return grid[rr * W + c] - 1;
+	}
+
+	function boxOf(a: number, b: number): Box {
+		let x0 = Infinity;
+		let x1 = -Infinity;
+		let y0 = Infinity;
+		let y1 = -Infinity;
+		for (let i = a; i < b; i++) {
+			const x = col[i] + 0.5 * (row[i] & 1);
+			const y = row[i] * SQRT3_2;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			if (y > y1) y1 = y;
+		}
+		return [x0 - 0.5, y0 - 0.58, x1 + 0.5, y1 + 0.58];
+	}
+
+	/**
+	 * The parts the map falls into at its largest scale, each with the box it
+	 * lies in: a region of several continents (complex-celled life) as one, and
+	 * each landmass outside such a region (Bacteria, Archaea) as itself. None,
+	 * where the map has no such region.
+	 */
+	let partsKept: { from: number; to: number; box: Box }[] | null = null;
+	function mapParts() {
+		if (partsKept) return partsKept;
+		const regions = medals.filter((md) => md.m.span).map((md) => ({ from: md.m.s, to: md.m.s + md.m.n, box: md.m.box as Box }));
+		const parts = [...regions];
+		if (regions.length) {
+			landmasses.forEach(([from], k) => {
+				const to = k + 1 < landmasses.length ? landmasses[k + 1][0] : N;
+				if (!regions.some((g) => g.from <= from && to <= g.to)) parts.push({ from, to, box: boxOf(from, to) });
+			});
+		}
+		return (partsKept = parts);
+	}
+
+	let shownMedals: Medal[] = [];
+
+	function medalAt(sx: number, sy: number): Medal | null {
+		for (const md of shownMedals) {
+			const dx = md.sx - sx;
+			const dy = md.sy - sy;
+			if (dx * dx + dy * dy <= md.rpx * md.rpx) return md;
+		}
+		return null;
+	}
+
+	function targetOfMedal(md: Medal): Target {
+		const m = md.m;
+		return { a: m.s, b: m.s + m.n, label: m.label || m.sci || '', sci: m.label ? m.sci : null, medal: md, species: false, box: m.box };
+	}
+
+	function targetAt(sx: number, sy: number): Target | null {
+		// (a name stands for its group: pointing at it is pointing at that)
+		const name = nameAt(sx, sy);
+		if (name) return { ...targetOfMedal(name.md), medal: null };
+		const md = medalAt(sx, sy);
+		if (md) return targetOfMedal(md);
+		const [wx, wy] = cam.toWorld(sx, sy);
+		const rank = rankAt(wx, wy);
+		if (rank < 0) return null;
+		const z = cam.view.zoom;
+		const species = (): Target => ({ a: rank, b: rank + 1, label: speciesName(rank) ?? '…', sci: null, medal: null, species: true, box: null });
+		if (z >= 9) return species();
+		// A group is named once it is a readable patch at this zoom. A landmass is
+		// readable at any zoom, with water all round it: an island is named as
+		// itself however small, and never as the larger group it is only a part of.
+		const [from, to] = landmassOf(rank);
+		if (clades) {
+			const c = clades;
+			const onLand = (k: number) => c.start[k] >= from && c.start[k] + c.tips[k] <= to;
+			let i = cladeAt(c, rank);
+			// (a species that no named group on its own landmass holds: it stands for itself)
+			if (i < 0 || !onLand(i)) return species();
+			while (Math.sqrt(c.tips[i]) * z < 46) {
+				const up = c.parent[i];
+				if (up < 0 || !onLand(up)) break;
+				i = up;
+			}
+			const md2 = medalByRange.get(`${c.start[i]}:${c.tips[i]}`);
+			if (md2) return { ...targetOfMedal(md2), medal: null };
+			return { a: c.start[i], b: c.start[i] + c.tips[i], label: c.names[i], sci: null, medal: null, species: false, box: null };
+		}
+		// Clade table not here yet: fall back to the photo groups.
+		let best: Medal | null = null;
+		for (const cand of medals) {
+			if (rank < cand.m.s || rank >= cand.m.s + cand.m.n) continue;
+			if (cand.m.s < from || cand.m.s + cand.m.n > to) continue; // (reaches beyond this landmass)
+			if (best && Math.sqrt(cand.m.n) * z < 46) break;
+			best = cand;
+		}
+		return best ? { ...targetOfMedal(best), medal: null } : null;
+	}
+
+	// ── what Wikipedia knows about a name (species have no photo of their own here)
+	const wikiCache = new Map<string, Promise<WikiHit | null>>();
+
+	function wikiLookup(name: string, species: boolean): Promise<WikiHit | null> {
+		const key = `${species ? 's' : 'g'}:${name}`;
+		let hit = wikiCache.get(key);
+		if (!hit) {
+			// A subspecies or strain rarely has its own article; its species usually does.
+			const tries = [name];
+			const words = name.split(' ');
+			if (species && words.length > 2 && /^[a-z-]+$/.test(words[1])) tries.push(`${words[0]} ${words[1]}`);
+			hit = (async () => {
+				for (const q of tries) {
+					const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q.replaceAll(' ', '_'))}?redirect=true`);
+					if (!res.ok) continue;
+					const data = await res.json();
+					if (data.type === 'disambiguation') continue;
+					const title = typeof data.title === 'string' ? data.title : null;
+					const thumb: string | null = data.thumbnail?.source ?? null;
+					const more: { src: string; alt: string }[] = [];
+					try {
+						const mediaTitle = (title || q).replaceAll(' ', '_');
+						const mRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/media-list/${encodeURIComponent(mediaTitle)}`);
+						if (mRes.ok) {
+							const media = (await mRes.json()) as {
+								items?: { type?: string; title?: string; srcset?: { src: string }[]; caption?: { text?: string } }[];
+							};
+							for (const item of media.items || []) {
+								if (more.length >= 3) break;
+								if (item.type !== 'image') continue;
+								const fname = item.title || '';
+								if (/\.svg$/i.test(fname) || /\b(map|range|distribution|cladogram|diagram|logo|icon|locator|status_iucn|red_list)\b/i.test(fname)) continue;
+								let src = item.srcset?.[item.srcset.length - 1]?.src || item.srcset?.[0]?.src || '';
+								if (!src) continue;
+								if (src.startsWith('//')) src = `https:${src}`;
+								if (thumb && src === thumb) continue;
+								if (more.some((m) => m.src === src)) continue;
+								more.push({ src, alt: item.caption?.text || q });
+							}
+						}
+					} catch {
+						// summary photo alone is fine if media-list fails
+					}
+					return {
+						query: q,
+						title,
+						thumb,
+						page: data.content_urls?.desktop?.page ?? null,
+						more,
+					};
+				}
+				return null;
+			})();
+			// offline or blocked: forget it, so a later click can try again
+			hit.catch(() => wikiCache.delete(key));
+			wikiCache.set(key, hit);
+		}
+		return hit;
+	}
+
+	// ── hover + tooltip
+	let hover: Target | null = null;
+	/** The territory under the pointer, and the one it just left, which fades out as the new one fades in. */
+	const glow = { now: [0, 0], nowAmt: 0, nowDim: 1, old: [0, 0], oldAmt: 0, oldDim: 1 };
+	let pointer: { x: number; y: number } | null = null;
+	let dragging = false;
+	let dwell = 0;
+
+	let tipKey = '';
+
+	function hideTip() {
+		tip.classList.remove('on');
+	}
+
+	function showTip(t: Target | null, x: number, y: number) {
+		if (!t) {
+			hideTip();
+			return;
+		}
+		const n = t.b - t.a;
+		const key = `${t.a}:${t.b}:${t.label}:${t.medal ? 1 : 0}`;
+		if (key !== tipKey) {
+			tipKey = key;
+			tip.replaceChildren();
+			const md = medalByRange.get(`${t.a}:${n}`);
+			// Pointing at a territory rather than at its photo: bring the photo along.
+			if (md?.m.img && !t.medal) {
+				const photo = document.createElement('i');
+				photo.className = 'tip-photo';
+				chipStyle(photo, md, 38);
+				tip.append(photo);
+			}
+			const text = document.createElement('div');
+			const title = document.createElement('strong');
+			title.textContent = t.label;
+			if (t.species || (!t.sci && !md)) title.className = 'sci';
+			text.append(title);
+			if (t.sci && t.sci !== t.label) {
+				const sci = document.createElement('em');
+				sci.textContent = t.sci;
+				text.append(sci);
+			}
+			if (!t.species) {
+				const count = document.createElement('span');
+				count.textContent = `${fmt.format(n)} species`;
+				text.append(count);
+			}
+			tip.append(text);
+		}
+		tip.classList.add('on');
+		const tw = tip.offsetWidth;
+		const th = tip.offsetHeight;
+		const tx = clamp(x + 16, 8, cam.vw - tw - 8);
+		const ty = y + 22 + th > cam.vh ? y - th - 14 : y + 22;
+		tip.style.transform = `translate(${Math.round(tx)}px, ${Math.round(Math.max(8, ty))}px)`;
+	}
+
+	function setHover(t: Target | null) {
+		const changed = (hover?.a ?? -1) !== (t?.a ?? -1) || (hover?.b ?? -1) !== (t?.b ?? -1) || hover?.medal !== t?.medal;
+		hover = t;
+		if (!t) pointAt(null);
+		if (t && (glow.now[0] !== t.a + 1 || glow.now[1] !== t.b + 1)) {
+			// hand the outgoing highlight to the second slot, unless that one is still the stronger
+			if (glow.nowAmt >= glow.oldAmt) {
+				glow.old = glow.now;
+				glow.oldAmt = glow.nowAmt;
+				glow.oldDim = glow.nowDim;
+			}
+			glow.now = [t.a + 1, t.b + 1];
+			glow.nowAmt = 0;
+			glow.nowDim = t.species ? 0 : 1; // a single species is outlined without the map receding
+		}
+		canvas.style.cursor = t ? 'pointer' : dragging ? 'grabbing' : 'grab';
+		// Resting on a species: ask Wikipedia now, so a click finds the answer waiting.
+		clearTimeout(dwell);
+		if (t?.species) {
+			dwell = window.setTimeout(() => {
+				const name = speciesName(t.a);
+				if (name) wikiLookup(name, true).then((hit) => hit?.thumb && (new Image().src = hit.thumb), () => {});
+			}, 180);
+		}
+		if (changed) requestRender();
+	}
+
+	function refreshHover() {
+		if (!pointer || dragging) return;
+		const t = targetAt(pointer.x, pointer.y);
+		setHover(t);
+		pointAt(nameAt(pointer.x, pointer.y));
+		showTip(t, pointer.x, pointer.y);
+	}
+
+	// ── what is selected: the group or species the card describes. Selecting
+	// does not move the view, so the map marks it instead: its territory keeps
+	// an outline (which fades in and out), and its photo a heavier rim.
+	let selected: Target | null = null;
+	const mark = { range: [0, 0], amt: 0 };
+	/**
+	 * The photos whose lines lead down to the selection: its own (or, where it
+	 * has none, that of the nearest group around it) and each parent's in turn.
+	 * As a web, those lines are lit and set in motion.
+	 */
+	let lineage = new Set<Medal>();
+
+	function findLineage() {
+		lineage = new Set();
+		if (!selected) return;
+		let at: Medal | null = null;
+		// (largest first: the last one found to hold the selection is the nearest around it)
+		for (const md of medals) if (md.m.b !== undefined && md.m.s <= selected.a && md.m.s + md.m.n >= selected.b) at = md;
+		for (; at?.parent; at = at.parent) lineage.add(at);
+	}
+
+	// ── how a photo's edge is drawn: rippled by depth, or as a web of lines to
+	// its parent and children (see edge.ts). Both are kept, to compare: the
+	// button among the map controls, or the E key, switches between them, and
+	// "?edges=depth" or "?edges=web" in the address asks for one outright.
+	const EDGES_KEY = 'atlas.edges';
+	const edgesBtn = root.querySelector<HTMLButtonElement>('[data-act="edges"]');
+	const asEdges = (v: string | null | undefined): EdgeStyle | null => (v === 'depth' || v === 'web' ? v : null);
+	let stored: string | null = null;
+	try {
+		stored = localStorage.getItem(EDGES_KEY);
+	} catch {
+		// (storage is off limits in some private windows: the choice then lasts only for the visit)
+	}
+	let edges: EdgeStyle = asEdges(new URLSearchParams(location.search).get('edges')) ?? asEdges(stored) ?? 'web';
+	/** How far the web style is in force (it eases over when switched), and how far its lines have come in since the page opened. */
+	const web = { mix: edges === 'web' ? 1 : 0, show: 0 };
+
+	function showEdges() {
+		root.dataset.edges = edges;
+		if (!edgesBtn) return;
+		const label =
+			edges === 'web'
+				? 'Edges drawn as a web: a line joins each photo to its parent. Switch to ripples by depth'
+				: 'Edges rippled by depth: the deeper a group is nested, the more ripples. Switch to a web of lines';
+		edgesBtn.setAttribute('aria-label', label);
+		edgesBtn.title = `${label} (E)`;
+	}
+	showEdges();
+
+	function setEdges(style: EdgeStyle) {
+		edges = style;
+		showEdges();
+		try {
+			localStorage.setItem(EDGES_KEY, style);
+		} catch {
+			// (see above)
+		}
+		// an address that asked for a style goes on telling the truth
+		const params = new URLSearchParams(location.search);
+		if (params.has('edges')) {
+			params.set('edges', style);
+			history.replaceState(null, '', `${location.pathname}?${params}${location.hash}`);
+		}
+		requestRender();
+	}
+
+	// Web-style outlines live in a texture, a row of heights round the edge for
+	// each photo, laid out again only when one of the photo's lines comes or goes.
+	const profileTex = gl.createTexture()!;
+	let profileRows = 0;
+	const profile = new Uint8Array(PROFILE_SIZE);
+	// (a photo's lines while its outline is being laid out: which way each leaves, how far
+	// it has appeared, the child it runs to if it is not the one up to the parent, and
+	// half the stretch of edge it turns out to have to itself)
+	let lineAngle = new Float32Array(128);
+	let linePull = new Float32Array(128);
+	let lineHalf = new Float32Array(128);
+	const lineKid: (Medal | null)[] = [];
+	/** Adds how far a line has appeared to the fingerprint of a photo's lines. */
+	const stamped = (stamp: number, pull: number) => (Math.imul(stamp, 31) + Math.round(pull * 255) + 1) | 0;
+
+	/** Makes room in the texture for every photo there is; leaves it bound to texture unit 1. */
+	function sizeProfiles() {
+		const g = gl!;
+		g.activeTexture(g.TEXTURE1);
+		g.bindTexture(g.TEXTURE_2D, profileTex);
+		if (rows <= profileRows) return;
+		// (a new sheet is flat until each row is laid out)
+		profileRows = Math.max(1024, 2 ** Math.ceil(Math.log2(rows + 256)));
+		g.texImage2D(g.TEXTURE_2D, 0, g.R8, PROFILE_SIZE, profileRows, 0, g.RED, g.UNSIGNED_BYTE, null);
+		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
+		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+		for (const md of medals) md.stamp = -1;
+	}
+	sizeProfiles();
+	gl.activeTexture(gl.TEXTURE0);
+
+	/** Brings the web-style outline of every photo being drawn up to date. */
+	function updateProfiles() {
+		const g = gl!;
+		sizeProfiles();
+		for (const md of medals) {
+			if (md.alpha <= 0.01) continue;
+			if (md.kids.length + 1 > lineAngle.length) {
+				lineAngle = new Float32Array(md.kids.length * 2);
+				linePull = new Float32Array(md.kids.length * 2);
+				lineHalf = new Float32Array(md.kids.length * 2);
+			}
+			// its lines, and a fingerprint of how far each has appeared
+			let n = 0;
+			let stamp = 0;
+			const up = md.parent;
+			if (up) {
+				stamp = stamped(stamp, up.live);
+				if (up.live > 0.002) {
+					lineAngle[n] = md.up;
+					linePull[n] = up.live;
+					lineKid[n++] = null;
+				}
+			}
+			for (const kid of md.kids) {
+				stamp = stamped(stamp, kid.live);
+				if (kid.live <= 0.002) continue;
+				lineAngle[n] = kid.up + Math.PI;
+				linePull[n] = kid.live;
+				lineKid[n++] = kid;
+			}
+			if (stamp === md.stamp) continue;
+			md.stamp = stamp;
+			webProfile(lineAngle, linePull, n, profile, lineHalf);
+			g.texSubImage2D(g.TEXTURE_2D, 0, 0, md.row, PROFILE_SIZE, 1, g.RED, g.UNSIGNED_BYTE, profile);
+			// (each child's line is drawn no wider, where it leaves, than its crest has room for)
+			for (let i = 0; i < n; i++) {
+				const kid = lineKid[i];
+				if (kid) kid.room = lineHalf[i];
+			}
+		}
+		g.activeTexture(g.TEXTURE0);
+	}
+
+	/**
+	 * Draws the web's lines, each from a parent's photo to a child's, as far as
+	 * both have appeared. Every line is thick at the parent and fine at the
+	 * child. Those that lead down to the selection are lit, and dashes of light
+	 * run down them: returns true while any such line is in motion.
+	 */
+	function drawLinks(ratio: number, amount: number, now: number): boolean {
+		const g = gl!;
+		/** How far off screen a point is, in CSS pixels. */
+		const outside = (x: number, y: number) => Math.hypot(Math.max(0, -x, x - cam.vw), Math.max(0, -y, y - cam.vh));
+		let n = 0;
+		let lit = false;
+		// (the lit lines last, so that they lie over the rest)
+		for (let pass = 0; pass < 2; pass++) {
+			for (const md of medals) {
+				const up = md.parent;
+				if (!up || md.lit > 0.01 !== (pass === 1)) continue;
+				const pull = md.live * up.live;
+				if (pull < 0.01) continue;
+				// (updateMedals has just placed both ends, on screen or off)
+				const dx = md.sx - up.sx;
+				const dy = md.sy - up.sy;
+				const far = Math.hypot(dx, dy);
+				const r0 = up.rpx * (0.86 + 0.14 * up.alpha);
+				const r1 = md.rpx * (0.86 + 0.14 * md.alpha);
+				if (far <= r0 + r1) continue;
+				// from crest to crest, tucked just under each
+				const x0 = up.sx + (dx / far) * (r0 - 1);
+				const y0 = up.sy + (dy / far) * (r0 - 1);
+				const x1 = md.sx - (dx / far) * (r1 - 1);
+				const y1 = md.sy - (dy / far) * (r1 - 1);
+				if (Math.max(x0, x1) < -8 || Math.min(x0, x1) > cam.vw + 8 || Math.max(y0, y1) < -8 || Math.min(y0, y1) > cam.vh + 8) continue;
+				// A line that only passes through, both its photos far out of view, says
+				// little here: it fades the further off the nearer of them is. (Not a lit one.)
+				const off = Math.min(outside(x0, y0), outside(x1, y1));
+				const seen = 1 - smoothstep(0, 0.45 * Math.min(cam.vw, cam.vh), off);
+				if (seen <= 0.01 && pass === 0) continue;
+				if ((n + 1) * LINK > linkData.length) {
+					const bigger = new Float32Array(linkData.length * 2);
+					bigger.set(linkData);
+					linkData = bigger;
+				}
+				// very light; a little less so for the photo being pointed at or selected, and the ones it is joined to
+				const warm = Math.max(md.hover, md.sel, up.hover, up.sel);
+				const o = n++ * LINK;
+				linkData[o] = x0 * ratio;
+				linkData[o + 1] = y0 * ratio;
+				linkData[o + 2] = x1 * ratio;
+				linkData[o + 3] = y1 * ratio;
+				linkData[o + 4] = pull * amount * seen * (0.3 + 0.4 * warm);
+				// Half its width where it leaves the parent, and where it reaches the
+				// child. Where the parent has a crowd of children that way, there is
+				// room at its edge only for fine lines: they would run into one mass.
+				const thick = clamp(0.3 * md.room * r0, 0.38, 1.3);
+				linkData[o + 5] = (thick + 0.3 * warm + 1.4 * md.lit) * ratio;
+				linkData[o + 6] = (0.38 + 0.12 * warm + 0.8 * md.lit) * ratio;
+				linkData[o + 7] = md.lit * pull * amount;
+				if (pass === 1) lit = true;
+			}
+		}
+		if (!n) return false;
+		g.useProgram(linkProg);
+		g.bindVertexArray(linkVao);
+		g.enable(g.BLEND);
+		g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+		g.uniform2f(linkU.uRes, canvas.width, canvas.height);
+		g.uniform1f(linkU.uPx, ratio);
+		// the dashes run at 34 CSS pixels a second, and repeat every 18
+		g.uniform1f(linkU.uFlow, ((now * 0.034) % 18) * ratio);
+		g.uniform1f(linkU.uMotion, cam.instant ? 0 : 1);
+		g.bindBuffer(g.ARRAY_BUFFER, linkBuf);
+		g.bufferData(g.ARRAY_BUFFER, linkData.subarray(0, n * LINK), g.DYNAMIC_DRAW);
+		g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, n);
+		g.disable(g.BLEND);
+		g.bindVertexArray(null);
+		return lit && !cam.instant;
+	}
+
+	function resize() {
+		const rect = canvas.getBoundingClientRect();
+		const first = cam.vw <= 1;
+		const oldHome = first ? null : homeView();
+		const wasHome = oldHome && Math.abs(Math.log(cam.view.zoom / oldHome.zoom)) < 0.02;
+		cam.setViewport(rect.width, rect.height);
+		const w = Math.round(rect.width * dpr());
+		const h = Math.round(rect.height * dpr());
+		if (canvas.width !== w || canvas.height !== h) {
+			canvas.width = w;
+			canvas.height = h;
+		}
+		const home = homeView();
+		cam.minZoom = home.zoom * 0.72;
+		if (first || wasHome) cam.jump(home);
+		scheduleCallouts();
+		requestRender();
+	}
+
+	/** When the first frame was drawn; photos arrive one after another just after it. */
+	let firstFrame = 0;
+	/** Tiles still to fetch: for discs on screen without their photo, and for discs about to appear. */
+	let tilesNow: Medal[] = [];
+	let tilesSoon: Medal[] = [];
+	/** Tiles for the view a flight is heading to: fetched while it is still in the air. */
+	let tilesAhead: string[] = [];
+
+	function fetchAhead(dest: View) {
+		const z = dest.zoom;
+		const ahead: Medal[] = [];
+		for (const md of medals) {
+			const m = md.m;
+			if (m.b === undefined || !m.img || !('t' in m.img) || z < m.b || tiles.has(m.key)) continue;
+			const sx = (m.x - dest.x) * z + cam.vw / 2;
+			const sy = (m.y - dest.y) * z + cam.vh / 2;
+			if (sx > -60 && sx < cam.vw + 60 && sy > -60 && sy < cam.vh + 60) ahead.push(md);
+		}
+		tilesAhead = ahead.map((md) => md.m.key); // `medals` runs largest group first: so do these
+		loadTiles(tilesAhead);
+	}
+
+	function updateMedals(dt: number, now: number): boolean {
+		const z = cam.view.zoom;
+		const scale = discScale();
+		const k = 1 - Math.exp(-dt / 110);
+		const kMark = 1 - Math.exp(-dt / 130);
+		const chosen = selected ? medalByRange.get(`${selected.a}:${selected.b - selected.a}`) : undefined;
+		let animating = false;
+		const shown: Medal[] = [];
+		tilesNow = [];
+		tilesSoon = [];
+		for (const md of medals) {
+			const m = md.m;
+			if (m.b === undefined) continue; // too large to have a disc of its own
+			if (z < m.b * 0.7 && md.alpha === 0) {
+				md.sel = 0; // (out of sight: it takes its mark afresh when it next appears)
+				md.live = 0;
+				md.lit = 0;
+				continue;
+			}
+			// (its lines in the web run to photos that may be off screen: this is its part in them)
+			const lGoal = z >= m.b ? 1 : 0;
+			if (md.live !== lGoal) {
+				md.live += (lGoal - md.live) * k;
+				if (Math.abs(lGoal - md.live) < 0.01) md.live = lGoal;
+				else animating = true;
+			}
+			const rpx = Math.min(m.r * z, md.cap * scale);
+			const sx = (m.x - cam.view.x) * z + cam.vw / 2;
+			const sy = (m.y - cam.view.y) * z + cam.vh / 2;
+			md.sx = sx;
+			md.sy = sy;
+			md.rpx = rpx;
+			// Once the zoom reaches the level a disc was given, it is clear of every
+			// other disc from there on: it appears, and stays.
+			const want = z >= m.b && sx > -rpx - 24 && sx < cam.vw + rpx + 24 && sy > -rpx - 24 && sy < cam.vh + rpx + 24;
+			if (want) shown.push(md);
+			// Fetch a tile a little before its disc is due, and a little beyond the screen's edge.
+			if (m.img && 't' in m.img && !tiles.has(m.key)) {
+				const margin = 260;
+				if (want) tilesNow.push(md);
+				else if (sx > -margin && sx < cam.vw + margin && sy > -margin && sy < cam.vh + margin) tilesSoon.push(md);
+			}
+			// opening flourish: biggest groups first, a beat apart
+			const waiting = want && now - firstFrame < shown.length * 14;
+			if (waiting) animating = true;
+			const goal = want && !waiting ? 1 : 0;
+			if (md.alpha !== goal) {
+				md.alpha += (goal - md.alpha) * k;
+				if (Math.abs(goal - md.alpha) < 0.01) md.alpha = goal;
+				else animating = true;
+			}
+			const hGoal = hover?.medal === md ? 1 : 0;
+			if (md.hover !== hGoal) {
+				md.hover += (hGoal - md.hover) * kMark;
+				if (Math.abs(hGoal - md.hover) < 0.01) md.hover = hGoal;
+				else animating = true;
+			}
+			const sGoal = md === chosen ? 1 : 0;
+			if (md.sel !== sGoal) {
+				md.sel += (sGoal - md.sel) * kMark;
+				if (Math.abs(sGoal - md.sel) < 0.01) md.sel = sGoal;
+				else animating = true;
+			}
+			const litGoal = lineage.has(md) ? 1 : 0;
+			if (md.lit !== litGoal) {
+				md.lit += (litGoal - md.lit) * kMark;
+				if (Math.abs(litGoal - md.lit) < 0.01) md.lit = litGoal;
+				else animating = true;
+			}
+		}
+		shownMedals = shown;
+		return animating;
+	}
+
+	/** Draws the photo discs. Returns true while a photo is still fading in. */
+	function drawMedals(ratio: number, dt: number): boolean {
+		const g = gl!;
+		let fading = false;
+		g.useProgram(medalProg);
+		g.bindVertexArray(medalVao);
+		g.enable(g.BLEND);
+		g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+		g.uniform2f(medalU.uRes, canvas.width, canvas.height);
+		g.uniform1f(medalU.uPx, ratio);
+		g.uniform1i(medalU.uTex, 0);
+		g.uniform1i(medalU.uProfile, 1);
+		g.uniform2f(medalU.uWeb, web.mix, web.show);
+		g.activeTexture(g.TEXTURE1);
+		g.bindTexture(g.TEXTURE_2D, profileTex);
+		g.activeTexture(g.TEXTURE0);
+		const scale = discScale();
+
+		let run = 0;
+		let runTex: WebGLTexture | null = null;
+		const flush = () => {
+			if (!run || !runTex) return;
+			g.bindTexture(g.TEXTURE_2D, runTex);
+			g.bindBuffer(g.ARRAY_BUFFER, instBuf);
+			g.bufferData(g.ARRAY_BUFFER, instData.subarray(0, run * INST), g.DYNAMIC_DRAW);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, run);
+			run = 0;
+		};
+		// smallest first, so that the larger groups sit on top
+		for (let i = medals.length - 1; i >= 0; i--) {
+			const md = medals[i];
+			if (md.alpha <= 0.01) continue;
+			const m = md.m;
+			const r = md.rpx * (0.86 + 0.14 * md.alpha) * (1 + 0.035 * md.hover) * ratio;
+			let tex: WebGLTexture = blankTex;
+			let u0 = 0;
+			let v0 = 0;
+			let us = 1;
+			let vs = 1;
+			let has = 0;
+			if (m.img && 't' in m.img) {
+				const tile = tileTex(m.key);
+				if (tile) {
+					tex = tile.tex;
+					has = 1;
+				}
+			} else if (m.img) {
+				const hero = m.img.hero && r > 56 ? heroTex(m.key) : null;
+				const oldHero = m.img.hero ? heroes.get(m.key) : undefined;
+				if (hero) {
+					tex = hero.tex;
+					has = 1;
+				} else if (oldHero && typeof oldHero === 'object') {
+					tex = oldHero.tex;
+					has = 1;
+				} else if (atlasCfg) {
+					const page = pageTex(m.img.a);
+					if (page) {
+						const pitch = atlasCfg.cell + atlasCfg.gutter * 2;
+						const per = Math.floor(atlasCfg.pageSize / pitch);
+						tex = page.tex;
+						u0 = ((m.img.i % per) * pitch + atlasCfg.gutter) / atlasCfg.pageSize;
+						v0 = (Math.floor(m.img.i / per) * pitch + atlasCfg.gutter) / atlasCfg.pageSize;
+						us = vs = atlasCfg.cell / atlasCfg.pageSize;
+						has = 1;
+					}
+				}
+			}
+			if (tex !== runTex) {
+				flush();
+				runTex = tex;
+			}
+			if ((run + 1) * INST > instData.length) {
+				const bigger = new Float32Array(instData.length * 2);
+				bigger.set(instData);
+				instData = bigger;
+			}
+			const o = run * INST;
+			instData[o] = md.sx * ratio;
+			instData[o + 1] = md.sy * ratio;
+			instData[o + 2] = r;
+			instData[o + 3] = md.alpha;
+			instData[o + 4] = u0;
+			instData[o + 5] = v0;
+			instData[o + 6] = us;
+			instData[o + 7] = vs;
+			instData[o + 8] = md.tint[0];
+			instData[o + 9] = md.tint[1];
+			instData[o + 10] = md.tint[2];
+			if (has && md.photo < 1) {
+				md.photo = Math.min(1, md.photo + dt / 160);
+				if (md.photo < 1) fading = true;
+			} else if (!has) {
+				md.photo = 0;
+			}
+			instData[o + 11] = md.photo;
+			instData[o + 12] = md.waves;
+			instData[o + 13] = md.dip;
+			// (a photo that is still small keeps its shadow in proportion)
+			instData[o + 14] = Math.min(md.reach * scale, 0.5 * md.rpx) * ratio;
+			instData[o + 15] = md.sel;
+			instData[o + 16] = (md.row + 0.5) / (profileRows || 1);
+			run++;
+		}
+		flush();
+		g.disable(g.BLEND);
+		g.bindVertexArray(null);
+		// Missing tiles: where a flight is heading first, then what is on screen
+		// (largest first), then what is about to appear.
+		if (!cam.moving) tilesAhead = [];
+		if (tilesAhead.length || tilesNow.length || tilesSoon.length) {
+			tilesNow.sort((a, b) => b.rpx - a.rpx);
+			loadTiles([...tilesAhead, ...[...tilesNow, ...tilesSoon].map((md) => md.m.key)]);
+		}
+		return fading;
+	}
+
+	/** A copy of the map as last drawn, and what it was drawn showing (see frame). */
+	const mapCopy = { frame: gl.createFramebuffer()!, tex: gl.createTexture()!, w: 0, h: 0, ok: false, shows: '' };
+
+	function frame(now: number) {
+		raf = 0;
+		frameNo++;
+		const dt = last ? Math.min(64, now - last) : 16;
+		last = now;
+		const g = gl!;
+		const ratio = canvas.width / cam.vw;
+
+		let animating = cam.update(now, dt);
+		if (animating) {
+			onViewChange();
+			if (pointer && !dragging) refreshHover();
+		}
+		if (!firstFrame) firstFrame = now;
+		if (updateMedals(dt, now)) animating = true;
+		// the highlight under the pointer eases in; the one left behind eases out
+		const ease = 1 - Math.exp(-dt / 140);
+		const nowGoal = hover ? 1 : 0;
+		if (glow.nowAmt !== nowGoal) {
+			glow.nowAmt += (nowGoal - glow.nowAmt) * ease;
+			if (Math.abs(nowGoal - glow.nowAmt) < 0.004) glow.nowAmt = nowGoal;
+			else animating = true;
+		}
+		if (glow.oldAmt !== 0) {
+			glow.oldAmt -= glow.oldAmt * ease;
+			if (glow.oldAmt < 0.004) glow.oldAmt = 0;
+			else animating = true;
+		}
+		// so does the outline of what is selected (a new selection starts afresh)
+		if (selected && (mark.range[0] !== selected.a + 1 || mark.range[1] !== selected.b + 1)) {
+			mark.range = [selected.a + 1, selected.b + 1];
+			mark.amt = 0;
+		}
+		const markGoal = selected ? 1 : 0;
+		if (mark.amt !== markGoal) {
+			mark.amt += (markGoal - mark.amt) * ease;
+			if (Math.abs(markGoal - mark.amt) < 0.004) mark.amt = markGoal;
+			else animating = true;
+		}
+		// the web style eases over when it is switched to or from, and its lines
+		// come in once the opening photos have settled
+		const webGoal = edges === 'web' ? 1 : 0;
+		if (web.mix !== webGoal) {
+			web.mix += (webGoal - web.mix) * ease;
+			if (Math.abs(webGoal - web.mix) < 0.004) web.mix = webGoal;
+			else animating = true;
+		}
+		web.show = smoothstep(0, 600, now - firstFrame - 700);
+		if (web.show < 1 && web.mix > 0) animating = true;
+
+		// The map is worked out afresh only when what it shows has changed: the
+		// view, the highlight under the pointer or the selection's outline.
+		// Otherwise (a photo fading in, a lit line in motion) the frame starts from
+		// the copy kept of it, which costs next to nothing.
+		g.viewport(0, 0, canvas.width, canvas.height);
+		if (mapCopy.w !== canvas.width || mapCopy.h !== canvas.height) {
+			mapCopy.w = canvas.width;
+			mapCopy.h = canvas.height;
+			mapCopy.shows = '';
+			g.activeTexture(g.TEXTURE0);
+			g.bindTexture(g.TEXTURE_2D, mapCopy.tex);
+			g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, mapCopy.w, mapCopy.h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+			g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+			g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+			g.bindFramebuffer(g.FRAMEBUFFER, mapCopy.frame);
+			g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, mapCopy.tex, 0);
+			// (should a copy that size be refused, the map is simply drawn straight to the screen every time)
+			mapCopy.ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
+		}
+		const shows = `${cam.view.x},${cam.view.y},${cam.view.zoom},${glow.now},${glow.old},${glow.nowAmt},${glow.oldAmt},${glow.nowDim},${glow.oldDim},${mark.range},${mark.amt}`;
+		if (!mapCopy.ok || shows !== mapCopy.shows) {
+			mapCopy.shows = shows;
+			g.bindFramebuffer(g.FRAMEBUFFER, mapCopy.ok ? mapCopy.frame : null);
+			g.useProgram(quadProg);
+			g.bindVertexArray(quadVao);
+			g.uniform2f(mapU.uRes, canvas.width, canvas.height);
+			g.uniform2f(mapU.uCenter, cam.view.x, cam.view.y);
+			g.uniform1f(mapU.uZoom, cam.view.zoom * ratio);
+			g.uniform1f(mapU.uPx, ratio);
+			g.uniform2f(mapU.uGrid, W, H);
+			g.uniform4f(mapU.uHover, glow.now[0], glow.now[1], glow.old[0], glow.old[1]);
+			g.uniform4f(mapU.uHoverAmt, glow.nowAmt, glow.oldAmt, glow.nowDim, glow.oldDim);
+			g.uniform3f(mapU.uSelect, mark.range[0], mark.range[1], mark.amt);
+			g.activeTexture(g.TEXTURE0);
+			g.bindTexture(g.TEXTURE_2D, colorTex);
+			g.uniform1i(mapU.uColor, 0);
+			g.activeTexture(g.TEXTURE1);
+			g.bindTexture(g.TEXTURE_2D, borderTex);
+			g.uniform1i(mapU.uBorder, 1);
+			g.activeTexture(g.TEXTURE2);
+			g.bindTexture(g.TEXTURE_2D, idxTex);
+			g.uniform1i(mapU.uIdx, 2);
+			g.drawArrays(g.TRIANGLES, 0, 3);
+		}
+		if (mapCopy.ok) {
+			// (drawn rather than blitted across: in Chrome a blit onto the screen did
+			// not survive the first draw that followed it, leaving the map black)
+			g.bindFramebuffer(g.FRAMEBUFFER, null);
+			g.useProgram(copyProg);
+			g.bindVertexArray(quadVao);
+			g.activeTexture(g.TEXTURE0);
+			g.bindTexture(g.TEXTURE_2D, mapCopy.tex);
+			g.uniform1i(copyU.uMap, 0);
+			g.drawArrays(g.TRIANGLES, 0, 3);
+		}
+
+		// the web's lines lie on the map, under the photos they join
+		if (web.mix > 0) {
+			updateProfiles();
+			if (web.mix * web.show > 0.004 && drawLinks(ratio, web.mix * web.show, now)) animating = true;
+		}
+		if (drawMedals(ratio, dt)) animating = true;
+		if (updateCallouts(now)) animating = true;
+
+		if (animating) requestRender();
+		else last = 0;
+	}
+
+	// ── photo chips (tooltip, trail, keyboard jump list): cut by rules made once
+	// for every level. By depth they take the same outline as the group's photo
+	// on the map; as a web they are plain discs, having no lines to meet.
+	const edgeRules = document.createElement('style');
+	edgeRules.textContent = edgeStyles((level) => `.atlas .photo[data-level="${level}"]`, '.atlas[data-edges="web"] .photo[data-level]');
+	document.head.append(edgeRules);
+
+	function chipStyle(el: HTMLElement, md: Medal, size: number) {
+		const m = md.m;
+		el.classList.add('photo');
+		el.dataset.level = String(Math.min(md.depth, MAX_LEVEL));
+		if (m.img && 't' in m.img) {
+			el.style.backgroundImage = `url(${tileUrl(m.key)})`;
+			el.style.backgroundSize = 'cover';
+			el.style.backgroundPosition = 'center';
+		} else if (m.img && atlasCfg) {
+			const pitch = atlasCfg.cell + atlasCfg.gutter * 2;
+			const per = Math.floor(atlasCfg.pageSize / pitch);
+			const k = size / atlasCfg.cell;
+			const x = ((m.img.i % per) * pitch + atlasCfg.gutter) * k;
+			const y = (Math.floor(m.img.i / per) * pitch + atlasCfg.gutter) * k;
+			el.style.backgroundImage = `url(${IMG}atlas-${m.img.a}.webp)`;
+			el.style.backgroundSize = `${atlasCfg.pageSize * k}px`;
+			el.style.backgroundPosition = `-${x}px -${y}px`;
+		} else {
+			el.style.backgroundColor = `rgb(${md.tint.map((v) => Math.round(v * 255)).join(' ')})`;
+		}
+	}
+
+	// ── the trail: the groups that lead to what is selected (or, with nothing
+	// selected, the groups that fill the view), one photo per step, ending in
+	// the card for the selection itself.
+	let trailKey = '?'; // not yet drawn
+	let trailOpen = false; // a long trail shows all its steps
+	let trailTimer = 0;
+	let hashTimer = 0;
+	const CHIP = 30;
+
+	/** The photo groups that fill most of the view: the ones you would say you are "in". */
+	function groupsInView(): Medal[] {
+		const ins = inset();
+		const COLS = 6;
+		const ROWS = 4;
+		const ranks: number[] = [];
+		for (let j = 0; j < ROWS; j++) {
+			for (let i = 0; i < COLS; i++) {
+				const sx = ins[3] + ((i + 0.5) / COLS) * (cam.vw - ins[1] - ins[3]);
+				const sy = ins[0] + ((j + 0.5) / ROWS) * (cam.vh - ins[0] - ins[2]);
+				const [wx, wy] = cam.toWorld(sx, sy);
+				ranks.push(rankAt(wx, wy));
+			}
+		}
+		const need = Math.ceil(ranks.length * 0.7);
+		const out: Medal[] = [];
+		for (const md of medals) {
+			const a = md.m.s;
+			const b = a + md.m.n;
+			let hits = 0;
+			for (const r of ranks) if (r >= a && r < b) hits++;
+			if (hits >= need) out.push(md);
+		}
+		return out;
+	}
+
+	function updateTrail() {
+		const chain = selected
+			? medals.filter((md) => md.m.s <= selected!.a && md.m.s + md.m.n >= selected!.b && md.m.n > selected!.b - selected!.a)
+			: groupsInView();
+		const key = `${selected ? `${selected.a}:${selected.b}` : ''}|${trailOpen ? 1 : 0}|${chain.map((c) => c.m.key).join('|')}`;
+		if (key === trailKey) return;
+		trailKey = key;
+		path.replaceChildren();
+
+		const step = (name: string, chip: HTMLElement, onClick: () => void, target?: Medal) => {
+			const li = document.createElement('li');
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.className = 'crumb';
+			b.setAttribute('aria-label', name); // (on a phone the name itself is not shown)
+			const text = document.createElement('span');
+			text.textContent = name;
+			b.append(chip, text);
+			b.addEventListener('click', onClick);
+			if (target) {
+				// point at a step to see its territory on the map
+				b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && setHover({ ...targetOfMedal(target), medal: null }));
+				b.addEventListener('pointerleave', () => setHover(null));
+			}
+			li.append(b);
+			path.append(li);
+			return b;
+		};
+
+		const homeChip = document.createElement('i');
+		homeChip.className = 'chip';
+		homeChip.innerHTML =
+			'<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2.5l3.2 1.85v3.7L12 9.9 8.8 8.05v-3.7zM6.1 12.2l3.2 1.85v3.7L6.1 19.6l-3.2-1.85v-3.7zM17.9 12.2l3.2 1.85v3.7l-3.2 1.85-3.2-1.85v-3.7z"/></svg>';
+		step('All Living Things', homeChip, goHome).classList.add('home');
+
+		// A long lineage is folded in the middle until asked for.
+		const fold = !trailOpen && chain.length > 7;
+		const rows: (Medal | null)[] = fold ? [...chain.slice(0, 2), null, ...chain.slice(-4)] : chain;
+		for (const md of rows) {
+			const chip = document.createElement('i');
+			chip.className = 'chip';
+			if (!md) {
+				chip.textContent = '⋯';
+				const hidden = chain.length - 6;
+				step(`${hidden} more`, chip, () => {
+					trailOpen = true;
+					updateTrail();
+				}).classList.add('more');
+				continue;
+			}
+			chipStyle(chip, md, CHIP);
+			const b = step(md.m.label || md.m.sci || '', chip, () => open(targetOfMedal(md)), md);
+			if (!md.m.label) b.classList.add('sci');
+		}
+		trail.classList.toggle('has-card', !!selected);
+	}
+
+	function onViewChange() {
+		lastPick = null; // a double-click is two clicks on the same view
+		clearTimeout(trailTimer);
+		trailTimer = window.setTimeout(updateTrail, 90);
+		clearTimeout(hashTimer);
+		hashTimer = window.setTimeout(() => {
+			const v = cam.view;
+			const home = homeView();
+			const atHome = Math.abs(Math.log(v.zoom / home.zoom)) < 0.02 && Math.hypot(v.x - home.x, v.y - home.y) * v.zoom < 4;
+			const hash = atHome ? '' : `#${v.x.toFixed(1)},${v.y.toFixed(1)},${v.zoom.toFixed(3)}`;
+			if (hash !== location.hash) history.replaceState(null, '', location.pathname + location.search + hash);
+		}, 400);
+	}
+
+	// ── the card: the end of the trail, describing what is selected
+	let creditsLoad: Promise<Record<string, Credit> | null> | null = null;
+	const getCredits = () =>
+		(creditsLoad ??= fetchText('data/credits.json.gz')
+			.then((text) => JSON.parse(text) as Record<string, Credit>)
+			.catch(() => null));
+	let cardToken = 0;
+
+	interface CardSlide {
+		src: string;
+		sharpSrc?: string;
+		fallbackSrc?: string;
+		alt: string;
+		creditNodes: (string | Node)[];
+	}
+	let cardSlides: CardSlide[] = [];
+	let cardSlideIdx = 0;
+	let cardMatchIdx = 0;
+	let cardMatchWord = '';
+	let cardActiveToken = 0;
+
+	function renderCardSlide(idx: number) {
+		if (!cardSlides.length) return;
+		cardSlideIdx = ((idx % cardSlides.length) + cardSlides.length) % cardSlides.length;
+		const slide = cardSlides[cardSlideIdx];
+		const token = cardActiveToken;
+		const fig = card.querySelector<HTMLElement>('.card-photo')!;
+		const img = card.querySelector<HTMLImageElement>('.card-photo img')!;
+		const credit = card.querySelector<HTMLElement>('.card-credit')!;
+		const prevBtn = card.querySelector<HTMLButtonElement>('.card-prev')!;
+		const nextBtn = card.querySelector<HTMLButtonElement>('.card-next')!;
+		const dots = card.querySelector<HTMLElement>('.card-dots')!;
+		const jumpBtn = card.querySelector<HTMLButtonElement>('.card-match-jump')!;
+
+		img.onload = () => {
+			if (token === cardActiveToken) fig.hidden = false;
+		};
+		img.onerror = () => {
+			if (token === cardActiveToken && slide.fallbackSrc && img.src !== slide.fallbackSrc) {
+				img.src = slide.fallbackSrc;
+			}
+		};
+		img.alt = slide.alt;
+		img.src = slide.src;
+		if (slide.sharpSrc) {
+			const wantedIdx = cardSlideIdx;
+			const sharp = new Image();
+			sharp.onload = () => {
+				if (token === cardActiveToken && cardSlideIdx === wantedIdx) {
+					img.src = sharp.src;
+					fig.hidden = false;
+				}
+			};
+			sharp.src = slide.sharpSrc;
+		}
+		credit.replaceChildren(...slide.creditNodes);
+
+		const multi = cardSlides.length > 1;
+		prevBtn.hidden = !multi;
+		nextBtn.hidden = !multi;
+		dots.hidden = !multi;
+		if (multi) {
+			dots.replaceChildren();
+			for (let i = 0; i < cardSlides.length; i++) {
+				const dot = document.createElement('button');
+				dot.type = 'button';
+				dot.className = 'card-dot';
+				if (i === cardSlideIdx) dot.classList.add('on');
+				if (cardMatchIdx > 0 && i === cardMatchIdx) dot.classList.add('match');
+				dot.setAttribute('aria-label', `Photo ${i + 1} of ${cardSlides.length}`);
+				dot.addEventListener('click', (e) => {
+					e.stopPropagation();
+					renderCardSlide(i);
+				});
+				dots.append(dot);
+			}
+		}
+		if (multi && cardMatchIdx > 0 && cardMatchIdx < cardSlides.length && cardSlideIdx !== cardMatchIdx) {
+			jumpBtn.hidden = false;
+			jumpBtn.textContent = `Matched${cardMatchWord ? ` “${cardMatchWord}”` : ''} · photo ${cardMatchIdx + 1}/${cardSlides.length} →`;
+		} else {
+			jumpBtn.hidden = true;
+		}
+	}
+
+	function deselect() {
+		cardToken++;
+		cardActiveToken = cardToken;
+		cardSlides = [];
+		cardSlideIdx = 0;
+		cardMatchIdx = 0;
+		cardMatchWord = '';
+		card.hidden = true;
+		if (!selected) return;
+		selected = null;
+		findLineage();
+		trailOpen = false;
+		updateTrail();
+		requestRender();
+	}
+
+	/**
+	 * What a collage is made of: a line for each piece, naming the group it
+	 * stands for and crediting its photo. Folded away until asked for: seven
+	 * credits are a lot to set under one picture.
+	 */
+	function collageCredits(parts: string[], credits: Record<string, Credit>): HTMLElement {
+		const box = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.textContent = `Collage of ${parts.length} photos`;
+		const list = document.createElement('ul');
+		for (const key of parts) {
+			const rec = credits[key];
+			const piece = medals.find((md) => md.m.key === key);
+			if (!rec || !piece) continue;
+			const li = document.createElement('li');
+			li.append(`${piece.m.label || piece.m.sci || key}: `, extLink(rec.page, rec.artist || 'Wikimedia Commons'), ' · ', extLink(rec.licenseUrl, rec.license ?? ''));
+			list.append(li);
+		}
+		box.append(summary, list);
+		return box;
+	}
+
+	async function showCard(target: Target, matchedPhotoIdx = 0, matchedWord = '') {
+		const token = ++cardToken;
+		cardActiveToken = token;
+		cardSlides = [];
+		cardSlideIdx = 0;
+		cardMatchIdx = matchedPhotoIdx;
+		cardMatchWord = matchedWord;
+		let t = target;
+		if (t.species && t.label === '…') {
+			// clicked before its name arrived
+			const name = await speciesNameLoaded(t.a);
+			if (token !== cardToken || !name) return;
+			t = { ...t, label: name };
+		}
+		const n = t.b - t.a;
+		const md = medalByRange.get(`${t.a}:${n}`) ?? null;
+		const fig = card.querySelector<HTMLElement>('.card-photo')!;
+		const img = card.querySelector<HTMLImageElement>('.card-photo img')!;
+		const title = card.querySelector<HTMLElement>('.card-title')!;
+		const sub = card.querySelector<HTMLElement>('.card-sub')!;
+		const credit = card.querySelector<HTMLElement>('.card-credit')!;
+		const prevBtn = card.querySelector<HTMLButtonElement>('.card-prev')!;
+		const nextBtn = card.querySelector<HTMLButtonElement>('.card-next')!;
+		const dots = card.querySelector<HTMLElement>('.card-dots')!;
+		const jumpBtn = card.querySelector<HTMLButtonElement>('.card-match-jump')!;
+		title.textContent = t.label;
+		title.classList.toggle('sci', t.species || (!md && !t.sci));
+		sub.replaceChildren();
+		if (t.sci && t.sci !== t.label) {
+			const em = document.createElement('em');
+			em.textContent = t.sci;
+			sub.append(em);
+		}
+		if (!t.species) sub.append(`${sub.childNodes.length ? ' · ' : ''}${fmt.format(n)} species`);
+		credit.replaceChildren();
+		fig.hidden = true;
+		prevBtn.hidden = true;
+		nextBtn.hidden = true;
+		dots.hidden = true;
+		jumpBtn.hidden = true;
+		img.onload = null;
+		img.onerror = null;
+		img.removeAttribute('src');
+		card.hidden = false;
+
+		if (md?.m.img) {
+			// Photo #0 is always the cover photo (shown immediately on map and card).
+			const own = md.m.img;
+			const coverSrc = 't' in own ? tileUrl(md.m.key) : own.hero ? `${IMG}hero/${slug(md.m.key)}.webp` : '';
+			if (coverSrc) {
+				cardSlides = [{ src: coverSrc, alt: t.label, creditNodes: [] }];
+				renderCardSlide(0);
+			}
+			const credits = await getCredits();
+			const rec = credits?.[md.m.key];
+			if (token !== cardToken || !credits || !rec) return;
+			const coverCredits: (string | Node)[] = rec.parts
+				? [collageCredits(rec.parts, credits)]
+				: ['Photo: ', extLink(rec.page, rec.artist || 'Wikimedia Commons'), ' · ', extLink(rec.licenseUrl, rec.license ?? '')];
+			const built: CardSlide[] = [];
+			if (coverSrc) {
+				built.push({
+					src: coverSrc,
+					sharpSrc: !rec.parts && ('t' in own || !own.hero) ? rec.thumb : undefined,
+					fallbackSrc: rec.parts ? undefined : rec.thumb,
+					alt: t.label,
+					creditNodes: coverCredits,
+				});
+			}
+			for (const subPhoto of rec.more || []) {
+				if (!subPhoto.local) continue;
+				built.push({
+					src: `${IMG}${subPhoto.local}`,
+					sharpSrc: subPhoto.local.startsWith('t/') ? subPhoto.thumb : undefined,
+					fallbackSrc: subPhoto.thumb,
+					alt: t.label,
+					creditNodes: ['Photo: ', extLink(subPhoto.page, subPhoto.artist || 'Wikimedia Commons'), ' · ', extLink(subPhoto.licenseUrl, subPhoto.license ?? '')],
+				});
+			}
+			if (built.length) {
+				cardSlides = built;
+				renderCardSlide(0);
+			}
+			return;
+		}
+		// Anything else: ask Wikipedia whether it has a picture (and gallery) of it.
+		const name = t.species ? t.label : t.sci || t.label;
+		if (!name) return;
+		const hit = await wikiLookup(name, t.species).catch(() => null);
+		if (token !== cardToken) return;
+		// Wikipedia often files a species under its everyday name: show that too.
+		if (hit?.title && t.species && hit.title.toLowerCase() !== name.toLowerCase()) sub.replaceChildren(hit.title);
+		const wikiCredit: (string | Node)[] = hit?.page
+			? [extLink(hit.page, 'Wikipedia')]
+			: [extLink(`https://www.gbif.org/species/search?q=${encodeURIComponent(name)}`, 'Look up on GBIF')];
+		if (hit?.thumb) {
+			cardSlides = [{ src: hit.thumb, alt: hit.query, creditNodes: wikiCredit }];
+			for (const m of hit.more) {
+				cardSlides.push({ src: m.src, alt: m.alt, creditNodes: wikiCredit });
+			}
+			renderCardSlide(0);
+		} else {
+			credit.replaceChildren(...wikiCredit);
+		}
+	}
+
+	/** Makes `t` the selection: the map marks it and the card describes it. The view stays where it is. */
+	function select(t: Target, opts?: { matchedPhotoIdx?: number; matchedWord?: string }) {
+		panel.hidden = true;
+		const same = selected && selected.a === t.a && selected.b === t.b;
+		if (same && !opts?.matchedPhotoIdx) return; // it already is
+		selected = t;
+		findLineage();
+		trailOpen = false;
+		showCard(t, opts?.matchedPhotoIdx ?? 0, opts?.matchedWord ?? '');
+		updateTrail();
+		requestRender();
+	}
+
+	/** Flies to `t`: a group is framed whole beside the card, a single species is brought up as close as the map goes. */
+	function zoomTo(t: Target) {
+		const dest = cam.fit(t.box ?? boxOf(t.a, t.b), 0.06, insetWithCard());
+		setHover(null);
+		hideTip();
+		cam.flyTo(dest, performance.now());
+		fetchAhead(dest);
+		onViewChange();
+		requestRender();
+	}
+
+	/** Selects `t` and flies to it in one step: for the trail and the keyboard, which are ways of getting about. */
+	function open(t: Target, opts?: { matchedPhotoIdx?: number; matchedWord?: string }) {
+		select(t, opts);
+		zoomTo(t);
+	}
+
+	// ── clicking on the map: one click selects, a second straight after, in the
+	// same spot, flies there
+	const DOUBLE_MS = 450;
+	/** The click that last selected something. */
+	let lastPick: { x: number; y: number; t: number } | null = null;
+	/** What made the latest click: a finger lands less exactly than a mouse. */
+	let pointerKind = 'mouse';
+	const isSecondClick = (p: { x: number; y: number }) =>
+		!!lastPick && performance.now() - lastPick.t < DOUBLE_MS && Math.hypot(p.x - lastPick.x, p.y - lastPick.y) < (pointerKind === 'mouse' ? 6 : 30);
+
+	/** A click at `p` on `t`, or on open water when there is nothing there. */
+	function pick(p: { x: number; y: number }, t: Target | null) {
+		if (isSecondClick(p)) {
+			lastPick = null;
+			if (selected) zoomTo(selected); // (the first click selected it)
+			return;
+		}
+		lastPick = t ? { ...p, t: performance.now() } : null;
+		if (t) select(t);
+		else deselect();
+	}
+
+	function goHome() {
+		deselect();
+		cam.flyTo(homeView(), performance.now());
+		onViewChange();
+		requestRender();
+	}
+
+	// ── names on the map. The major areas have theirs written in the water
+	// around them, joined to their photos by a fine line; a continent that is
+	// named instead of pictured (animals, plants, fungi) has its line run to
+	// its coast. The three regions the map falls into (Bacteria, Archaea,
+	// complex-celled life) are named beneath their land, in a row under the
+	// line they all stand on. The places are worked out for the opening view
+	// and kept as places on the map: zoom in, or select something, and each
+	// name stays in its water, the same size, however far the map has grown
+	// round it.
+	const named: Callout[] = [];
+	let calloutHome: View | null = null;
+	let calloutTimer = 0;
+	let calloutsSince = 0; // when they were first laid out
+	/** The name under the pointer. */
+	let pointed: Callout | null = null;
+
+	function buildCallouts() {
+		for (const c of named) c.el.remove();
+		named.length = 0;
+		pointed = null;
+		leaders.replaceChildren();
+		const mark = (name: string) => {
+			const el = document.createElementNS('http://www.w3.org/2000/svg', name) as SVGElement;
+			el.style.display = 'none';
+			leaders.append(el);
+			return el;
+		};
+		const areas = medals.filter((md) => (md.m.out || md.m.span) && md.m.label);
+		for (const md of areas) {
+			const el = document.createElement('button');
+			el.type = 'button';
+			el.className = 'callout';
+			el.tabIndex = -1; // the jump list is the keyboard's way to the same places
+			el.textContent = md.m.label;
+			el.hidden = true;
+			const span = !!md.m.span;
+			const land = !span && md.m.b === undefined;
+			// (only an area inside another area is a lesser one: every area lies in some region or continent)
+			const sub = !span && !land && areas.some((o) => o !== md && !o.m.span && o.m.b !== undefined && o.m.s <= md.m.s && o.m.s + o.m.n >= md.m.s + md.m.n);
+			if (sub) el.classList.add('sub');
+			if (span) el.classList.add('span');
+			if (land) el.classList.add('land');
+			// (The pointer goes to the map, which knows where the names are: see
+			// nameAt. This is for whatever presses the button some other way.)
+			el.addEventListener('click', () => open(targetOfMedal(md)));
+			callouts.append(el);
+			named.push({
+				md,
+				el,
+				sub,
+				span,
+				land,
+				w: 0,
+				h: 0,
+				set: false,
+				px: 0,
+				py: 0,
+				ox: 0,
+				oy: 0,
+				ax: md.m.x,
+				ay: md.m.y,
+				reach: 0,
+				box: null,
+				marks: span ? [mark('line'), mark('line'), mark('line'), mark('line')] : [mark('line'), mark('circle')],
+				at: '',
+			});
+		}
+	}
+
+	/** The name at a point of the screen, if there is one: pointing at a name is pointing at its group. */
+	function nameAt(sx: number, sy: number): Callout | null {
+		const pad = pointerKind === 'mouse' ? 2 : 8;
+		for (const c of named) {
+			const b = c.box;
+			if (b && sx >= b.x0 - pad && sx <= b.x1 + pad && sy >= b.y0 - pad && sy <= b.y1 + pad) return c;
+		}
+		return null;
+	}
+
+	function pointAt(c: Callout | null) {
+		if (c === pointed) return;
+		pointed?.el.classList.remove('on');
+		pointed = c;
+		c?.el.classList.add('on');
+	}
+
+	function scheduleCallouts() {
+		clearTimeout(calloutTimer);
+		calloutTimer = window.setTimeout(layoutCallouts, 140);
+	}
+
+	/**
+	 * Where the regions' names go in a view: in one row beneath the line all the
+	 * regions stand on, each under the middle of its region. A name that would
+	 * run into another (on a small screen Archaea's, under an island narrower
+	 * than the word) drops to a second row. Where a region is wide enough, a rule
+	 * runs under it from end to end, turned up at its ends and broken for the
+	 * name; when only part of that rule is on screen, the name keeps to the part
+	 * that is. `s` is the scale the names are drawn at.
+	 */
+	function spanPlaces(v: View, s: number) {
+		const sx = (wx: number) => (wx - v.x) * v.zoom + cam.vw / 2;
+		const spans = named.filter((c) => c.span && c.w > 0);
+		const out: { c: Callout; box: Rect; x0: number; x1: number; y: number; rule: boolean }[] = [];
+		if (!spans.length) return out;
+		// (they stand on one line; were one not to, the lowest would say where the row goes)
+		const floor = Math.max(...spans.map((c) => (c.md.m.box[3] - v.y) * v.zoom + cam.vh / 2));
+		const y = Math.round(floor + 13 * s) + 0.5;
+		const width = (c: Callout) => c.md.m.box[2] - c.md.m.box[0];
+		// the widest region first: its name is the one that keeps the first row
+		for (const c of [...spans].sort((a, b) => width(b) - width(a))) {
+			const x0 = sx(c.md.m.box[0]);
+			const x1 = sx(c.md.m.box[2]);
+			const w = c.w * s;
+			const h = c.h * s;
+			// (on screen, and clear of the controls in its corners)
+			const lo = Math.max(x0, 56) + w / 2 + 14;
+			const hi = Math.min(x1, cam.vw - 56) - w / 2 - 14;
+			const mid = hi >= lo ? clamp((x0 + x1) / 2, lo, hi) : (x0 + x1) / 2;
+			let box: Rect = { x0: mid - w / 2, y0: y - h / 2, x1: mid + w / 2, y1: y + h / 2 };
+			let rule = x1 - x0 >= w + 48;
+			if (out.some((o) => rectsMeet(box, o.box, 8))) {
+				box = { x0: box.x0, y0: box.y0 + h + 3, x1: box.x1, y1: box.y1 + h + 3 };
+				rule = false;
+			}
+			out.push({ c, box, x0, x1, y, rule });
+		}
+		return out;
+	}
+
+	/**
+	 * Finds each area's name a place in the open water, as close to its photo
+	 * (or, for a continent with none, to its coast) as it can get without
+	 * covering land, photos, controls or another name. Worked out for the
+	 * opening view, then kept as places on the map.
+	 */
+	function layoutCallouts() {
+		if (!named.length || cam.vw <= 1) return;
+		const home = homeView();
+		const zh = home.zoom;
+		const vw = cam.vw;
+		const vh = cam.vh;
+		const toHome = (wx: number, wy: number): [number, number] => [(wx - home.x) * zh + vw / 2, (wy - home.y) * zh + vh / 2];
+		const fromHome = (hx: number, hy: number): [number, number] => [home.x + (hx - vw / 2) / zh, home.y + (hy - vh / 2) / zh];
+		/** The species under a point of the opening view (-1 over water). */
+		const under = (hx: number, hy: number) => rankAt(home.x + (hx - vw / 2) / zh, home.y + (hy - vh / 2) / zh);
+		const isLand = (hx: number, hy: number) => under(hx, hy) >= 0;
+		const openWater = (r: Rect) => {
+			for (let y = r.y0; y <= r.y1 + 0.01; y += Math.max(3, (r.y1 - r.y0) / Math.ceil((r.y1 - r.y0) / 7))) {
+				for (let x = r.x0; x <= r.x1 + 0.01; x += Math.max(3, (r.x1 - r.x0) / Math.ceil((r.x1 - r.x0) / 7))) {
+					if (isLand(x, y)) return false;
+				}
+			}
+			return true;
+		};
+		const scale = discScale();
+		const discs = medals
+			.filter((md) => md.m.b !== undefined && md.m.b <= zh)
+			.map((md) => {
+				const [x, y] = toHome(md.m.x, md.m.y);
+				return { md, x, y, r: Math.min(md.m.r * zh, md.cap * scale) };
+			});
+		// The controls already on screen. Of the trail, only its first step: at the
+		// opening view, the one these places are worked out for, that is all there is of it.
+		const origin = root.getBoundingClientRect();
+		const taken: Rect[] = [];
+		for (const el of root.querySelectorAll<HTMLElement>('.path li:first-child, .controls, .info-btn, .search-bar')) {
+			const r = el.getBoundingClientRect();
+			if (r.width && r.height) taken.push({ x0: r.left - origin.left - 8, y0: r.top - origin.top - 8, x1: r.right - origin.left + 8, y1: r.bottom - origin.top + 8 });
+		}
+		const lines: number[][] = [];
+		const [midX, midY] = toHome((worldBox[0] + worldBox[2]) / 2, (worldBox[1] + worldBox[3]) / 2);
+		const DIRS = 48;
+		// A name that cannot be set near its photo is left out (on a phone, most of
+		// those in the middle of the map): a line right across the map says little.
+		// How far is too far goes by the size of the map on screen: the continents
+		// lie close together, so on a large screen open water can be some way off.
+		const reach = clamp(0.48 * Math.min(worldBox[2] - worldBox[0], worldBox[3] - worldBox[1]) * zh, 110, 380);
+
+		// every name at its own size, to be measured
+		for (const c of named) {
+			c.el.hidden = false;
+			c.el.style.transform = '';
+			c.at = '';
+			c.el.classList.remove('left', 'right', 'mid');
+			c.w = c.el.offsetWidth;
+			c.h = c.el.offsetHeight;
+			c.set = false;
+			c.box = null;
+		}
+		// The regions' names have the water under the map to themselves: nothing
+		// else is written there, and no line runs through it.
+		const rows = spanPlaces(home, 1);
+		for (const p of rows) {
+			p.c.set = true;
+			taken.push(p.box);
+		}
+		if (rows.length) taken.push({ x0: 0, y0: rows[0].y - 6, x1: vw, y1: vh });
+		// A name keeps to its own part of the map: its middle is never as near to
+		// another region as to the one its area lies in (each taken as its box).
+		// Otherwise, where the regions are small on screen, a name from the east
+		// would find its open water beside Bacteria and seem to name that.
+		const parts = mapParts().map((p) => {
+			const [x0, y0] = toHome(p.box[0], p.box[1]);
+			const [x1, y1] = toHome(p.box[2], p.box[3]);
+			return { ...p, rect: { x0, y0, x1, y1 } };
+		});
+		/** How far a point is from a box (0 inside it). */
+		const away = (x: number, y: number, r: Rect) => Math.hypot(Math.max(0, r.x0 - x, x - r.x1), Math.max(0, r.y0 - y, y - r.y1));
+		// The continents first, then the areas in them, then the ones nested in those; within each, the largest first.
+		const order = named.filter((c) => !c.span).sort((a, b) => Number(b.land) - Number(a.land) || Number(a.sub) - Number(b.sub) || b.md.m.n - a.md.m.n);
+		for (const c of order) {
+			const w = c.w;
+			const h = c.h;
+			const disc = discs.find((d) => d.md === c.md);
+			const [ax, ay] = toHome(c.md.m.x, c.md.m.y);
+			const ar = c.land ? 0 : disc ? disc.r : 2.5;
+			const outward = Math.atan2(ay - midY, ax - midX);
+			const [from, to] = landmassOf(c.md.m.s);
+			const own = parts.find((p) => p.from <= c.md.m.s && c.md.m.s + c.md.m.n <= p.to);
+			let best: { cost: number; box: Rect; line: number[]; side: string } | null = null;
+			for (let k = 0; k < DIRS; k++) {
+				const th = (k / DIRS) * Math.PI * 2;
+				const dx = Math.cos(th);
+				const dy = Math.sin(th);
+				const sideways = Math.abs(dx) >= 0.5;
+				// A continent that is not pictured is named from its coast: its line
+				// starts at the last of its land on the way out, and is kept short.
+				let coast = 0;
+				for (let t = c.land ? 0 : ar + 16; c.land ? t < coast + 70 : t < ar + reach; t += 4) {
+					const px = ax + dx * t;
+					const py = ay + dy * t;
+					if (px < 8 || py < 8 || px > vw - 8 || py > vh - 8) break;
+					const rank = under(px, py);
+					// (a line that ran over another landmass would seem to name that one)
+					if (rank >= 0 && (rank < from || rank >= to)) break;
+					if (rank >= 0) {
+						coast = t;
+						continue;
+					}
+					if (c.land && t < coast + 12) continue;
+					const x0 = sideways ? (dx > 0 ? px + 7 : px - 7 - w) : px - w / 2;
+					const y0 = sideways ? py - h / 2 : dy > 0 ? py + 5 : py - 5 - h;
+					const box: Rect = { x0, y0, x1: x0 + w, y1: y0 + h };
+					if (box.x0 < 10 || box.y0 < 10 || box.x1 > vw - 10 || box.y1 > vh - 10) continue;
+					const mx = x0 + w / 2;
+					const my = y0 + h / 2;
+					if (own && parts.some((p) => p !== own && away(mx, my, p.rect) <= away(mx, my, own.rect))) continue;
+					if (taken.some((r) => rectsMeet(box, r, 7))) continue;
+					if (discs.some((d) => d.x + d.r + 5 > box.x0 && d.x - d.r - 5 < box.x1 && d.y + d.r + 5 > box.y0 && d.y - d.r - 5 < box.y1)) continue;
+					const start = c.land ? coast : ar + 3;
+					const line = [ax + dx * start, ay + dy * start, px, py];
+					if (lines.some((l) => segmentHitsRect(l, { x0: box.x0 - 3, y0: box.y0 - 3, x1: box.x1 + 3, y1: box.y1 + 3 }))) continue;
+					if (!openWater({ x0: box.x0 - 6, y0: box.y0 - 5, x1: box.x1 + 6, y1: box.y1 + 5 })) continue;
+					// Nearest fit along this bearing. Its line must not run across another
+					// photo, line or name; of the bearings that pass, the shortest wins,
+					// leaning away from the middle of the map.
+					if (
+						!discs.some((d) => d.md !== c.md && segmentHitsCircle(line[0], line[1], line[2], line[3], d.x, d.y, d.r + 4)) &&
+						!lines.some((l) => segmentsCross(line, l)) &&
+						!taken.some((r) => segmentHitsRect(line, r))
+					) {
+						// (for a continent: the shortest line from its coast, on the nearer of its coasts)
+						const cost = (c.land ? t - coast + 0.1 * t : t - ar) + 40 * (1 - Math.cos(th - outward));
+						if (!best || cost < best.cost) best = { cost, box, line, side: sideways ? (dx > 0 ? 'left' : 'right') : 'mid' };
+					}
+					break;
+				}
+			}
+			if (!best) continue; // no room on this screen
+			c.set = true;
+			c.el.classList.add(best.side);
+			[c.px, c.py] = fromHome(best.line[2], best.line[3]);
+			c.ox = best.box.x0 - best.line[2];
+			c.oy = best.box.y0 - best.line[3];
+			[c.ax, c.ay] = c.land ? fromHome(best.line[0], best.line[1]) : [c.md.m.x, c.md.m.y];
+			c.reach = Math.hypot(best.line[2] - best.line[0], best.line[3] - best.line[1]);
+			taken.push(best.box);
+			lines.push(best.line);
+		}
+		calloutHome = home;
+		calloutsSince ||= performance.now();
+		// (set where they belong at once: they were moved aside to be measured)
+		updateCallouts(performance.now());
+		requestRender();
+	}
+
+	/** Sets every name where it belongs in the view. Returns true while the names are still coming in. */
+	function updateCallouts(now: number): boolean {
+		if (!calloutHome) return false;
+		// they come in once the photos have settled
+		const intro = smoothstep(0, 600, now - Math.max(firstFrame + 750, calloutsSince));
+		callouts.style.visibility = intro > 0.004 ? 'visible' : 'hidden';
+		callouts.style.opacity = intro.toFixed(3);
+		const v = cam.view;
+		const z = v.zoom;
+		// (zoomed out beyond the opening view the names shrink with the map: there is no more room than there was)
+		const s = Math.min(1, z / calloutHome.zoom);
+		const put = (c: Callout, x: number, y: number) => {
+			const at = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)${s < 1 ? ` scale(${s.toFixed(4)})` : ''}`;
+			if (at !== c.at) {
+				c.at = at;
+				c.el.style.transform = at;
+			}
+			if (c.el.hidden) c.el.hidden = false;
+			c.box = { x0: x, y0: y, x1: x + c.w * s, y1: y + c.h * s };
+		};
+		const hide = (el: SVGElement) => {
+			if (el.style.display !== 'none') el.style.display = 'none';
+		};
+		const show = (el: SVGElement, attrs: Record<string, number>, opacity = 1) => {
+			for (const [k, n] of Object.entries(attrs)) el.setAttribute(k, n.toFixed(1));
+			el.style.opacity = opacity.toFixed(3);
+			if (el.style.display) el.style.display = '';
+		};
+
+		// the regions' names, in their row under the map
+		const rows = spanPlaces(v, s);
+		for (const p of rows) {
+			put(p.c, p.box.x0, p.box.y0);
+			const [tickW, west, east, tickE] = p.c.marks;
+			let x0 = p.x0;
+			let x1 = p.x1;
+			// (the rule stops short of another name in its row)
+			for (const o of rows) {
+				if (o === p || o.box.y0 > p.box.y1 || o.box.y1 < p.box.y0) continue;
+				if (o.box.x0 < p.box.x0 && o.box.x1 + 6 > x0) x0 = o.box.x1 + 6;
+				if (o.box.x1 > p.box.x1 && o.box.x0 - 6 < x1) x1 = o.box.x0 - 6;
+			}
+			const y = p.y;
+			if (p.rule && p.box.x0 - 9 - x0 > 4) show(west, { x1: x0, y1: y, x2: p.box.x0 - 9, y2: y });
+			else hide(west);
+			if (p.rule && x1 - p.box.x1 - 9 > 4) show(east, { x1: p.box.x1 + 9, y1: y, x2: x1, y2: y });
+			else hide(east);
+			if (p.rule && x0 === p.x0) show(tickW, { x1: x0, y1: y - 5 * s, x2: x0, y2: y });
+			else hide(tickW);
+			if (p.rule && x1 === p.x1) show(tickE, { x1, y1: y, x2: x1, y2: y - 5 * s });
+			else hide(tickE);
+		}
+		// the areas' names, each at its place in the water, and its line
+		for (const c of named) {
+			if (c.span) continue;
+			const [line, dot] = c.marks;
+			if (!c.set) {
+				if (!c.el.hidden) c.el.hidden = true;
+				c.box = null;
+				hide(line);
+				hide(dot);
+				continue;
+			}
+			const px = (c.px - v.x) * z + cam.vw / 2;
+			const py = (c.py - v.y) * z + cam.vh / 2;
+			put(c, px + c.ox * s, py + c.oy * s);
+			const ax = (c.ax - v.x) * z + cam.vw / 2;
+			const ay = (c.ay - v.y) * z + cam.vh / 2;
+			// The line runs from the rim of the area's photo; with no photo showing
+			// there (yet, or ever), from a dot instead. Grown long, it says less
+			// and less: it fades, and the name stands alone.
+			const photo = c.land ? 0 : c.md.alpha;
+			const r = (c.md.rpx + 3) * photo;
+			const d = Math.hypot(px - ax, py - ay);
+			const far = Math.max(360, c.reach * 1.6);
+			const seen = 1 - smoothstep(far, far * 1.5, d - r);
+			if (d - r < 5 || seen <= 0.01) hide(line);
+			else show(line, { x1: ax + ((px - ax) * r) / d, y1: ay + ((py - ay) * r) / d, x2: px, y2: py }, seen);
+			if (photo > 0.6 || seen <= 0.01) hide(dot);
+			else show(dot, { cx: ax, cy: ay, r: 2.5 }, seen * (1 - photo));
+		}
+		return intro < 1;
+	}
+
+	// ── input
+	const pointers = new Map<number, { x: number; y: number }>();
+	let downAt: { x: number; y: number; t: number } | null = null;
+	let moved = 0;
+	let lastMove = { x: 0, y: 0, t: 0 };
+	let vel = { x: 0, y: 0 };
+	let pinchDist = 0;
+
+	const local = (e: PointerEvent | WheelEvent | MouseEvent) => {
+		const r = canvas.getBoundingClientRect();
+		return { x: e.clientX - r.left, y: e.clientY - r.top };
+	};
+
+	canvas.addEventListener('pointerdown', (e) => {
+		canvas.setPointerCapture(e.pointerId);
+		const p = local(e);
+		pointers.set(e.pointerId, p);
+		if (pointers.size === 1) {
+			downAt = { ...p, t: performance.now() };
+			moved = 0;
+			lastMove = { ...p, t: performance.now() };
+			vel = { x: 0, y: 0 };
+			cam.stop();
+		} else if (pointers.size === 2) {
+			const [a, b] = [...pointers.values()];
+			pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+			moved = 99;
+		}
+	});
+
+	canvas.addEventListener('pointermove', (e) => {
+		const p = local(e);
+		const prev = pointers.get(e.pointerId);
+		if (!prev) {
+			if (e.pointerType === 'mouse') {
+				pointer = p;
+				refreshHover();
+			}
+			return;
+		}
+		pointers.set(e.pointerId, p);
+		if (pointers.size === 1) {
+			const dx = p.x - prev.x;
+			const dy = p.y - prev.y;
+			moved += Math.abs(dx) + Math.abs(dy);
+			if (moved > 4) {
+				if (!dragging) {
+					dragging = true;
+					setHover(null);
+					hideTip();
+					canvas.style.cursor = 'grabbing';
+				}
+				cam.panBy(dx, dy);
+				const now = performance.now();
+				const dtm = Math.max(1, now - lastMove.t);
+				vel = { x: vel.x * 0.6 + (dx / dtm) * 0.4, y: vel.y * 0.6 + (dy / dtm) * 0.4 };
+				lastMove = { ...p, t: now };
+				onViewChange();
+				requestRender();
+			}
+		} else if (pointers.size === 2) {
+			const [a, b] = [...pointers.values()];
+			const d = Math.hypot(a.x - b.x, a.y - b.y);
+			const mx = (a.x + b.x) / 2;
+			const my = (a.y + b.y) / 2;
+			if (pinchDist > 0) cam.scaleAt(mx, my, d / pinchDist);
+			cam.panBy((p.x - prev.x) / 2, (p.y - prev.y) / 2);
+			pinchDist = d;
+			onViewChange();
+			requestRender();
+		}
+	});
+
+	const release = (e: PointerEvent) => {
+		const p = pointers.get(e.pointerId);
+		pointers.delete(e.pointerId);
+		if (!p) return;
+		if (pointers.size === 0) {
+			const wasDrag = dragging;
+			dragging = false;
+			canvas.style.cursor = 'grab';
+			if (wasDrag) {
+				if (performance.now() - lastMove.t < 60) cam.fling(vel.x, vel.y);
+				requestRender();
+			} else if (downAt && moved <= 4 && e.type === 'pointerup') {
+				pick(p, targetAt(p.x, p.y));
+			}
+			if (e.pointerType === 'mouse') {
+				pointer = p;
+				refreshHover();
+			}
+		}
+		pinchDist = 0;
+	};
+	canvas.addEventListener('pointerup', release);
+	canvas.addEventListener('pointercancel', release);
+	canvas.addEventListener('pointerleave', (e) => {
+		if (e.pointerType !== 'mouse' || pointers.size) return;
+		pointer = null;
+		setHover(null);
+		hideTip();
+	});
+
+	root.addEventListener('pointerdown', (e) => void (pointerKind = e.pointerType), true);
+	// Selecting opens the card, sometimes right under the pointer: the second
+	// click of a double-click then lands on the trail instead of the map, and
+	// counts all the same.
+	root.addEventListener(
+		'click',
+		(e) => {
+			if (!(e.target instanceof Element) || !e.target.closest('.trail') || !isSecondClick(local(e))) return;
+			e.preventDefault();
+			e.stopPropagation();
+			lastPick = null;
+			if (selected) zoomTo(selected);
+		},
+		true,
+	);
+
+	// The wheel zooms wherever the pointer is, including over a name in the
+	// margin; panels that scroll keep their own wheel.
+	root.addEventListener(
+		'wheel',
+		(e) => {
+			if (e.target instanceof Element && e.target.closest('.panel, .trail, .search')) return;
+			e.preventDefault();
+			const p = local(e);
+			// Trackpad pinches arrive as ctrl+wheel with small deltas; mouse wheels as big steps.
+			const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+			const delta = clamp(e.deltaY * unit, -240, 240);
+			cam.zoomAt(p.x, p.y, Math.exp(-delta * (e.ctrlKey ? 0.012 : 0.0022)));
+			onViewChange();
+			requestRender();
+		},
+		{ passive: false },
+	);
+
+	// ── top-right search control
+	const searchRoot = root.querySelector<HTMLElement>('.search')!;
+	const searchInput = root.querySelector<HTMLInputElement>('.search-input')!;
+	const searchDrop = root.querySelector<HTMLElement>('.search-drop')!;
+	const searchWords = root.querySelector<HTMLElement>('.search-words')!;
+	const searchStatus = root.querySelector<HTMLElement>('.search-status')!;
+	const searchList = root.querySelector<HTMLElement>('.search-list')!;
+	const searchClear = root.querySelector<HTMLButtonElement>('.search-clear')!;
+
+	let searchSeq = 0;
+	let searchTimer = 0;
+	let searchItems: SearchResult[] = [];
+	let searchActive = -1;
+
+	const searchEngine = new AtlasSearch(
+		{
+			getClades: () => ({ clades, unnamed }),
+			loadSpeciesRange,
+		},
+		() => {
+			if (!searchDrop.hidden) void runSearch();
+		},
+	);
+
+	function targetOfSearchResult(r: SearchResult): Target {
+		const md = medalByRange.get(`${r.a}:${r.b - r.a}`) ?? null;
+		if (md) return targetOfMedal(md);
+		return { a: r.a, b: r.b, label: r.label, sci: r.sci, medal: null, species: r.species, box: null };
+	}
+
+	function openSearchResult(r: SearchResult) {
+		closeSearch(true);
+		open(targetOfSearchResult(r), {
+			matchedPhotoIdx: r.matchedPhotoIdx,
+			matchedWord: r.matchedWords[0] || '',
+		});
+	}
+
+	function setSearchActive(idx: number) {
+		const rows = searchList.querySelectorAll<HTMLElement>('.search-item');
+		if (!rows.length) {
+			searchActive = -1;
+			return;
+		}
+		searchActive = clamp(idx, 0, rows.length - 1);
+		rows.forEach((el, i) => {
+			el.classList.toggle('on', i === searchActive);
+			el.setAttribute('aria-selected', i === searchActive ? 'true' : 'false');
+		});
+		rows[searchActive]?.scrollIntoView({ block: 'nearest' });
+		const r = searchItems[searchActive];
+		if (r) setHover({ ...targetOfSearchResult(r), medal: null });
+	}
+
+	function applySearchWord(word: string) {
+		searchInput.value = word;
+		searchRoot.classList.add('has-q');
+		searchClear.hidden = false;
+		searchInput.focus();
+		void runSearch();
+	}
+
+	async function runSearch() {
+		const seq = ++searchSeq;
+		const q = searchInput.value;
+		searchRoot.classList.toggle('has-q', !!q.trim());
+		searchClear.hidden = !q.length;
+		const out = await searchEngine.search(q);
+		if (seq !== searchSeq) return;
+
+		searchWords.replaceChildren();
+		for (const chip of out.suggestedWords) {
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.className = 'word-chip';
+			if (chip.hit) b.classList.add('hit');
+			b.textContent = chip.word;
+			b.addEventListener('click', (e) => {
+				e.stopPropagation();
+				applySearchWord(chip.word);
+			});
+			searchWords.append(b);
+		}
+
+		if (out.note) {
+			searchStatus.hidden = false;
+			searchStatus.textContent = out.note;
+		} else {
+			searchStatus.hidden = true;
+			searchStatus.textContent = '';
+		}
+
+		searchItems = out.results;
+		searchActive = -1;
+		searchList.replaceChildren();
+		if (q.trim() && !out.results.length && !out.note) {
+			const li = document.createElement('li');
+			li.className = 'search-empty';
+			li.textContent = 'No matching species or visual features above threshold.';
+			searchList.append(li);
+			return;
+		}
+
+		for (let i = 0; i < out.results.length; i++) {
+			const r = out.results[i];
+			const li = document.createElement('li');
+			li.className = 'search-item';
+			li.setAttribute('role', 'option');
+			li.setAttribute('aria-selected', 'false');
+
+			const chip = document.createElement('i');
+			chip.className = 'chip';
+			const md = medalByRange.get(`${r.a}:${r.b - r.a}`);
+			if (md) chipStyle(chip, md, 34);
+			else {
+				chip.innerHTML =
+					'<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity="0.45"/></svg>';
+			}
+
+			const metaBox = document.createElement('div');
+			metaBox.className = 'search-meta';
+
+			const head = document.createElement('div');
+			head.className = 'search-head';
+			const titleEl = document.createElement('span');
+			titleEl.className = 'search-title';
+			if (r.species || (!md && !r.sci)) titleEl.classList.add('sci');
+			titleEl.textContent = r.label;
+			const countEl = document.createElement('span');
+			countEl.className = 'search-count';
+			countEl.textContent = r.species ? 'species' : fmt.format(r.b - r.a);
+			head.append(titleEl, countEl);
+			metaBox.append(head);
+
+			if ((r.sci && r.sci !== r.label) || r.photoCount > 1) {
+				const subRow = document.createElement('div');
+				subRow.className = 'search-sub';
+				if (r.sci && r.sci !== r.label) {
+					const em = document.createElement('em');
+					em.textContent = r.sci;
+					subRow.append(em);
+				}
+				if (r.photoCount > 1) {
+					const badge = document.createElement('span');
+					badge.className = 'search-photo-badge';
+					if (r.matchedPhotoIdx > 0) {
+						badge.classList.add('match');
+						badge.textContent = `photo ${r.matchedPhotoIdx + 1}/${r.photoCount}`;
+					} else {
+						badge.textContent = `${r.photoCount} photos`;
+					}
+					subRow.append(badge);
+				}
+				metaBox.append(subRow);
+			}
+
+			if (r.words.length) {
+				const tags = document.createElement('div');
+				tags.className = 'search-tags';
+				for (const w of r.words) {
+					const tag = document.createElement('button');
+					tag.type = 'button';
+					tag.className = 'word-tag';
+					if (r.matchedWords.includes(w)) tag.classList.add('hit');
+					tag.textContent = w;
+					tag.addEventListener('click', (e) => {
+						e.stopPropagation();
+						applySearchWord(w);
+					});
+					tags.append(tag);
+				}
+				metaBox.append(tags);
+			}
+
+			li.append(chip, metaBox);
+			li.addEventListener('pointerenter', (e) => {
+				if (e.pointerType === 'mouse') setHover({ ...targetOfSearchResult(r), medal: null });
+			});
+			li.addEventListener('pointerleave', () => setHover(null));
+			li.addEventListener('click', () => openSearchResult(r));
+			searchList.append(li);
+		}
+	}
+
+	function openSearch() {
+		searchRoot.classList.add('open');
+		searchDrop.hidden = false;
+		void searchEngine.warmup().then(() => {
+			if (!searchDrop.hidden && !searchInput.value.trim()) void runSearch();
+		});
+		searchInput.focus();
+		void runSearch();
+	}
+
+	function closeSearch(blur = false) {
+		searchDrop.hidden = true;
+		searchRoot.classList.remove('open');
+		searchActive = -1;
+		if (blur) searchInput.blur();
+	}
+
+	searchInput.addEventListener('focus', () => openSearch());
+	searchInput.addEventListener('input', () => {
+		searchRoot.classList.toggle('has-q', !!searchInput.value.trim());
+		searchClear.hidden = !searchInput.value.length;
+		clearTimeout(searchTimer);
+		searchTimer = window.setTimeout(() => void runSearch(), 90);
+	});
+	searchInput.addEventListener('keydown', (e) => {
+		if (e.key === 'ArrowDown') {
+			e.preventDefault();
+			setSearchActive(searchActive + 1);
+		} else if (e.key === 'ArrowUp') {
+			e.preventDefault();
+			setSearchActive(searchActive <= 0 ? searchItems.length - 1 : searchActive - 1);
+		} else if (e.key === 'Enter') {
+			const pickItem = searchItems[searchActive >= 0 ? searchActive : 0];
+			if (pickItem) {
+				e.preventDefault();
+				openSearchResult(pickItem);
+			}
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			if (searchInput.value) {
+				searchInput.value = '';
+				searchRoot.classList.remove('has-q');
+				searchClear.hidden = true;
+				void runSearch();
+			} else {
+				closeSearch(true);
+			}
+		}
+	});
+	root.addEventListener('pointerdown', (e) => {
+		if (e.target instanceof Element && !e.target.closest('.search')) closeSearch();
+	});
+
+	// Card carousel interactions (buttons + horizontal touch swipe)
+	card.querySelector<HTMLButtonElement>('.card-match-jump')?.addEventListener('click', (e) => {
+		e.stopPropagation();
+		if (cardMatchIdx > 0 && cardMatchIdx < cardSlides.length) renderCardSlide(cardMatchIdx);
+	});
+	const cardPhoto = card.querySelector<HTMLElement>('.card-photo')!;
+	let swipeX = 0;
+	let swipeY = 0;
+	cardPhoto.addEventListener('pointerdown', (e) => {
+		swipeX = e.clientX;
+		swipeY = e.clientY;
+	});
+	cardPhoto.addEventListener('pointerup', (e) => {
+		if (cardSlides.length <= 1) return;
+		const dx = e.clientX - swipeX;
+		const dy = e.clientY - swipeY;
+		if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy)) renderCardSlide(cardSlideIdx + (dx < 0 ? 1 : -1));
+	});
+
+	const zoomBy = (f: number) => {
+		cam.zoomAt(cam.vw / 2, cam.vh / 2, f);
+		onViewChange();
+		requestRender();
+	};
+	root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) =>
+		b.addEventListener('click', (e) => {
+			const act = b.dataset.act;
+			if (act === 'in') zoomBy(1.8);
+			else if (act === 'out') zoomBy(1 / 1.8);
+			else if (act === 'home') goHome();
+			else if (act === 'info') {
+				panel.hidden = !panel.hidden;
+				if (!panel.hidden) fillCredits();
+			} else if (act === 'close-info') panel.hidden = true;
+			else if (act === 'close-card') deselect();
+			else if (act === 'card-prev') {
+				e.stopPropagation();
+				renderCardSlide(cardSlideIdx - 1);
+			} else if (act === 'card-next') {
+				e.stopPropagation();
+				renderCardSlide(cardSlideIdx + 1);
+			} else if (act === 'search-open') {
+				if (narrow() && !searchRoot.classList.contains('open')) openSearch();
+				else searchInput.focus();
+			} else if (act === 'search-clear') {
+				searchInput.value = '';
+				searchRoot.classList.remove('has-q');
+				searchClear.hidden = true;
+				searchInput.focus();
+				void runSearch();
+			} else if (act === 'edges') setEdges(edges === 'web' ? 'depth' : 'web');
+		}),
+	);
+
+	window.addEventListener('keydown', (e) => {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			openSearch();
+			return;
+		}
+		if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+		const step = 90;
+		if (e.key === '/') {
+			e.preventDefault();
+			openSearch();
+			return;
+		} else if (e.key === '+' || e.key === '=') zoomBy(1.6);
+		else if (e.key === '-' || e.key === '_') zoomBy(1 / 1.6);
+		else if (e.key === 'ArrowLeft') cam.panBy(step, 0);
+		else if (e.key === 'ArrowRight') cam.panBy(-step, 0);
+		else if (e.key === 'ArrowUp') cam.panBy(0, step);
+		else if (e.key === 'ArrowDown') cam.panBy(0, -step);
+		else if (e.key === '0' || e.key === 'Home') cam.flyTo(homeView(), performance.now());
+		else if (e.key === 'Escape') {
+			if (!searchDrop.hidden) {
+				closeSearch(true);
+				return;
+			}
+			panel.hidden = true;
+			deselect();
+			return;
+		} else if (e.key === 'e' || e.key === 'E') {
+			setEdges(edges === 'web' ? 'depth' : 'web');
+			return;
+		} else return;
+		e.preventDefault();
+		onViewChange();
+		requestRender();
+	});
+
+	// ── keyboard route to the biggest groups
+	const jump = root.querySelector<HTMLElement>('.jump')!;
+	for (const md of medals.filter((x) => x.m.tier === 1 && x.m.label).slice(0, 40)) {
+		const b = document.createElement('button');
+		b.type = 'button';
+		const photo = document.createElement('i');
+		chipStyle(photo, md, 30);
+		b.append(photo, md.m.label!);
+		b.addEventListener('click', () => open(targetOfMedal(md)));
+		jump.append(b);
+	}
+
+	// ── credits
+	let creditsFilled = false;
+	async function fillCredits() {
+		if (creditsFilled) return;
+		creditsFilled = true;
+		const list = panel.querySelector<HTMLElement>('.credits')!;
+		const credits = await getCredits();
+		if (!credits) {
+			list.textContent = 'Photo credits could not be loaded.';
+			creditsFilled = false;
+			return;
+		}
+		const frag = document.createDocumentFragment();
+		// `medals` is already ordered largest group first
+		for (const md of medals) {
+			const rec = credits[md.m.key];
+			// (a group pictured by a collage has a line only if its own photo is shown somewhere)
+			if (!rec?.page) continue;
+			const li = document.createElement('li');
+			li.append(
+				extLink(rec.page, md.m.label || md.m.sci || md.m.key),
+				` — ${rec.artist || 'author named at the source'}, `,
+				extLink(rec.licenseUrl, rec.license || 'see source'),
+			);
+			frag.append(li);
+		}
+		list.replaceChildren(frag);
+	}
+
+	// A lost GPU context takes every texture with it; starting over is the simplest sound recovery.
+	canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+	canvas.addEventListener('webglcontextrestored', () => location.reload());
+
+	// ── go
+	ready = true;
+	new ResizeObserver(resize).observe(canvas);
+	resize();
+	const m = /^#(-?[\d.]+),(-?[\d.]+),([\d.]+)$/.exec(location.hash);
+	if (m) cam.jump({ x: Number(m[1]), y: Number(m[2]), zoom: Number(m[3]) });
+	canvas.style.cursor = 'grab';
+	updateTrail();
+	requestRender();
+	loading.dataset.state = 'done';
+
+	// Names in the margin wait for the web font (their sizes depend on it) and
+	// for the smaller groups (whose photos they must not cover).
+	Promise.all([moreLoaded, document.fonts?.ready]).then(() => {
+		buildCallouts();
+		layoutCallouts();
+	});
+	// Photo credits are wanted the moment a card opens: fetch them once things are quiet.
+	setTimeout(getCredits, 1500);
+
+	// Handy for debugging and for scripted screenshots.
+	(window as unknown as { atlas: unknown }).atlas = {
+		cam,
+		medals,
+		get shown() {
+			return shownMedals;
+		},
+		get selected() {
+			return selected;
+		},
+		flyTo: (v: View) => {
+			cam.flyTo(v, performance.now());
+			requestRender();
+		},
+		jump: (v: View) => {
+			cam.jump(v);
+			onViewChange();
+			requestRender();
+		},
+		home: homeView,
+		/** selects a group and flies to it, as a step of the trail does */
+		open: (key: string) => {
+			const md = medals.find((x) => x.m.key === key);
+			if (md) open(targetOfMedal(md));
+		},
+		/** selects whatever is at a point of the screen, as a click there does */
+		pick: (x: number, y: number) => {
+			const t = targetAt(x, y);
+			if (t) select(t);
+			return t?.label ?? null;
+		},
+		/** flies to the selection, as a double-click on it does */
+		zoom: () => {
+			if (selected) zoomTo(selected);
+		},
+		/** how photo edges are drawn: 'depth' or 'web' */
+		get edges() {
+			return edges;
+		},
+		setEdges,
+		search: (q: string) => searchEngine.search(q),
+	};
+}

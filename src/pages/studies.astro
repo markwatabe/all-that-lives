@@ -1,0 +1,247 @@
+---
+import BaseHead from '../components/BaseHead.astro';
+import images from '../../scripts/images.json';
+import { studyGroups, studyStyles, plateUrl } from '../atlas/archetypes';
+import { MIN_RADIUS } from '../atlas/shared/discs.js';
+
+const initial = studyGroups[0];
+const photos = import.meta.env.PUBLIC_TOL_IMG_BASE || (import.meta.env.DEV ? '/tol/img/' : '');
+const references = studyGroups.map(group => {
+	const entry = images.images[group.key];
+	const { credit } = entry;
+	// A group the atlas now pictures by a collage (scripts/lib/collage.mjs)
+	// no longer has this photo as its picture: its hero file is the collage. Show the
+	// photo the studies were drawn against, from its source, and say that it was replaced.
+	const replaced = 'collage' in entry;
+	const src = photos && !replaced ? `${photos.replace(/\/+$/, '')}/hero/${group.key.toLowerCase()}.webp` : credit.thumb;
+	return { ...group, src, credit, replaced };
+});
+const sizes = [MIN_RADIUS * 2, 30, 38, 96];
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<BaseHead title="Archetype studies · All Living Things" description="Compare three illustration styles for the groups in All Living Things, from a full plate to a map disc." />
+		<meta name="theme-color" content="#f8f7f1" />
+	</head>
+	<body>
+		<header class="mast">
+			<div class="wrap mast-inner">
+				<a class="brand" href="/">
+					<svg width="28" height="32" viewBox="0 0 28 32" fill="none" aria-hidden="true">
+						<path d="M5 25 14 16 5 7m9 9 8-9" stroke="currentColor" stroke-width="1.8"/>
+						<g fill="currentColor"><circle cx="5" cy="25" r="3.5"/><circle cx="14" cy="16" r="3"/><circle cx="5" cy="7" r="3.5"/><circle cx="22" cy="7" r="4.5"/></g>
+					</svg>
+					All Living Things
+				</a>
+				<a class="atlas-link" href="/">Explore the map <span aria-hidden="true">↗</span></a>
+			</div>
+		</header>
+		<main class="wrap" id="studies" data-view="plate">
+			<div class="intro">
+				<div>
+					<h1>Archetype <em>studies</em></h1>
+					<p>How should a whole branch of life look on the map? Compare three illustration styles for the same group, down to the smallest disc.</p>
+				</div>
+				<div class="references">
+					{references.map(({ id, name, subject, src, credit, replaced }) => (
+						<figure class="reference" data-reference={id} hidden={id !== initial.id}>
+							<img src={src} data-fallback={credit.thumb} alt={`${subject}, ${replaced ? 'the atlas photograph these studies were drawn against' : 'the current atlas photograph'} for ${name.toLowerCase()}`} width="82" height="82" loading={id === initial.id ? 'eager' : 'lazy'} />
+							<figcaption>
+								<span class="label">{replaced ? 'Earlier atlas photo (now a collage)' : 'Current atlas photo'}</span>
+								<strong>{subject}</strong>
+								<small><a href={credit.page}>{credit.artist}</a> · <a href={credit.licenseUrl}>{credit.license}</a></small>
+							</figcaption>
+						</figure>
+					))}
+				</div>
+			</div>
+			<div class="controls">
+				<fieldset class="group-choice">
+					<legend class="label">Study group</legend>
+					<div class="options">
+						{studyGroups.map(group => (
+							<label><input type="radio" name="group" value={group.id} checked={group === initial} /><span>{group.name}</span></label>
+						))}
+					</div>
+				</fieldset>
+				<fieldset class="view-choice">
+					<legend class="sr-only">Preview size</legend>
+					<label><input type="radio" name="view" value="plate" checked /><span>Full plate</span></label>
+					<label><input type="radio" name="view" value="map" /><span>Map sizes</span></label>
+				</fieldset>
+			</div>
+			<div class="gallery">
+				{studyStyles.map(style => (
+					<article class="study" data-style={style.id}>
+						<div class="art">
+							<img class="plate" src={plateUrl(style.id, initial.id)} width="627" height="627" alt={`${style.name}. ${initial.form}`} />
+							<div class="discs">
+								{[...sizes].reverse().map(size => (
+									<div class="sample">
+										<img src={plateUrl(style.id, initial.id)} width={size} height={size} alt="" />
+										<span>{size} px</span>
+									</div>
+								))}
+							</div>
+						</div>
+						<div class="caption">
+							<h2>{style.name}</h2>
+							<p>{style.note}</p>
+							<button type="button" class="pick" aria-pressed="false" aria-label={`Pick ${style.name}`}>
+								<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 2.25h8v11.2l-4-2.6-4 2.6z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+								<span>Pick this style</span>
+							</button>
+						</div>
+					</article>
+				))}
+			</div>
+			<footer>
+				<p>AI-generated illustrations <span aria-hidden="true">/</span> All Living Things</p>
+				<p id="selection" role="status"></p>
+			</footer>
+		</main>
+		<script>
+			import { studyGroups, plateUrl } from '../atlas/archetypes';
+
+			const root = document.querySelector<HTMLElement>('#studies')!;
+			const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-style]'));
+			const groupInputs = Array.from(root.querySelectorAll<HTMLInputElement>('input[name="group"]'));
+			const preferenceKey = 'atlas.archetypes.preferred';
+			let preferred = '';
+
+			function displayGroup(id: string) {
+				const group = studyGroups.find(g => g.id === id) || studyGroups[0];
+				for (const input of groupInputs) input.checked = input.value === group.id;
+				for (const ref of root.querySelectorAll<HTMLElement>('[data-reference]')) ref.hidden = ref.dataset.reference !== group.id;
+				for (const card of cards) {
+					for (const img of card.querySelectorAll<HTMLImageElement>('.art img')) img.src = plateUrl(card.dataset.style!, group.id);
+					card.querySelector<HTMLImageElement>('.plate')!.alt = card.querySelector('h2')!.textContent + '. ' + group.form;
+				}
+			}
+
+			function displayPreference() {
+				for (const card of cards) {
+					const picked = card.dataset.style === preferred;
+					const button = card.querySelector('button')!;
+					button.setAttribute('aria-pressed', String(picked));
+					button.querySelector('span')!.textContent = picked ? 'Your pick' : 'Pick this style';
+				}
+			}
+
+			for (const input of groupInputs) input.addEventListener('change', () => {
+				displayGroup(input.value);
+				history.replaceState(null, '', '#' + input.value);
+			});
+			window.addEventListener('hashchange', () => displayGroup(location.hash.slice(1)));
+			displayGroup(location.hash.slice(1));
+			for (const input of root.querySelectorAll<HTMLInputElement>('input[name="view"]')) {
+				if (input.checked) root.dataset.view = input.value;
+				input.addEventListener('change', () => { root.dataset.view = input.value; });
+			}
+			try { preferred = localStorage.getItem(preferenceKey) || ''; } catch {}
+			displayPreference();
+			for (const card of cards) card.querySelector('button')!.addEventListener('click', () => {
+				preferred = preferred === card.dataset.style ? '' : card.dataset.style!;
+				let saved = false;
+				try { localStorage.setItem(preferenceKey, preferred); saved = true; } catch {}
+				displayPreference();
+				const name = card.querySelector('h2')!.textContent;
+				root.querySelector('#selection')!.textContent = preferred
+					? `${name} selected${saved ? ' · saved in this browser' : ''}.`
+					: 'Selection cleared.';
+			});
+			for (const img of root.querySelectorAll<HTMLImageElement>('img[data-fallback]')) {
+				const useOriginal = () => {
+					if (img.src !== img.dataset.fallback) img.src = img.dataset.fallback!;
+				};
+				img.addEventListener('error', useOriginal, { once: true });
+				if (img.complete && !img.naturalWidth) useOriginal();
+			}
+		</script>
+	</body>
+</html>
+
+<style>
+	body { background: #f8f7f1; color: #232e27; font-family: var(--font-heading); font-size: 15px; line-height: 1.45; }
+	.wrap { width: min(1280px, calc(100% - clamp(36px, 8vw, 128px))); margin-inline: auto; }
+	.mast { border-bottom: 1px solid #c8c8bb; }
+	.mast-inner, .brand, .atlas-link, .controls, .options, .view-choice, .pick, footer { display: flex; align-items: center; }
+	.mast-inner { justify-content: space-between; min-height: 66px; }
+	.brand { gap: 10px; font: 700 22px/1 var(--font-body); color: #234937; text-decoration: none; letter-spacing: -.05em; }
+	.atlas-link { gap: 9px; font-size: 13px; text-decoration: none; }
+	.atlas-link:hover { text-decoration: underline; }
+	.atlas-link span { font-size: 19px; }
+	.intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 36px; padding-block: clamp(32px, 4.5vw, 65px) clamp(26px, 3.3vw, 48px); }
+	h1, h2 { color: #1e3027; font-family: var(--font-body); font-weight: 400; }
+	h1 { margin: 0 0 12px; font-size: clamp(48px, 5.8vw, 86px); line-height: .99; letter-spacing: -.065em; }
+	h1 em { color: #49684b; }
+	.intro p { max-width: 570px; margin: 0; color: #526055; font-size: clamp(15px, 1.3vw, 18px); line-height: 1.5; }
+	.reference { margin: 0; display: flex; align-items: center; gap: 15px; padding-left: clamp(15px, 2.7vw, 40px); border-left: 1px solid #c8c8bb; }
+	[hidden] { display: none !important; }
+	.reference img { width: 78px; height: 78px; object-fit: cover; border-radius: 50%; }
+	.reference figcaption { display: grid; gap: 3px; }
+	.label { font: 600 10px/1.5 var(--font-heading); letter-spacing: .14em; text-transform: uppercase; color: #606c61; }
+	.reference strong { font: 400 22px/1.25 var(--font-body); letter-spacing: -.035em; }
+	.reference small { font-size: 11px; color: #586359; }
+	.reference a { color: inherit; }
+	.controls { border-top: 1px solid #bebfb2; gap: 14px; justify-content: space-between; padding: 20px 0 19px; }
+	fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+	legend { padding: 0; }
+	.group-choice legend { margin-bottom: 7px; }
+	.options { gap: 5px; flex-wrap: wrap; }
+	label { position: relative; cursor: pointer; }
+	label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+	label span { display: block; font-size: 13px; line-height: 1.2; }
+	.options span { border: 1px solid #c6c9bb; border-radius: 30px; padding: 8px 15px; }
+	.options label:hover span { border-color: #70826e; }
+	.options input:checked + span { background: #274937; border-color: #274937; color: #fff; }
+	.view-choice { align-self: flex-end; background: #e9eae1; padding: 3px; border-radius: 5px; }
+	.view-choice span { font-size: 12px; padding: 7px 12px; color: #485749; border: 1px solid transparent; border-radius: 3px; }
+	.view-choice input:checked + span { background: #fffef9; border-color: #c9ccbf; color: #26382b; box-shadow: 0 1px 2px #20352010; }
+	label input:focus-visible + span, button:focus-visible, a:focus-visible { outline: 2px solid #4b715d; outline-offset: 3px; }
+	.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(14px, 1.8vw, 28px); }
+	.study { display: flex; flex-direction: column; min-width: 0; }
+	.art { aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: #111723; }
+	.plate { display: block; width: 100%; height: 100%; }
+	.discs { display: none; box-sizing: border-box; width: 100%; height: 100%; grid-template-columns: repeat(3, 1fr); align-content: center; gap: 22px 0; padding: 8px 14%; background: #0a0e17; }
+	[data-view='map'] .plate { display: none; }
+	[data-view='map'] .discs { display: grid; }
+	.sample { display: grid; justify-items: center; align-content: end; gap: 7px; color: #bdc4d1; font: 11px/1.2 ui-monospace, monospace; white-space: nowrap; }
+	.sample:first-child { grid-column: 1 / -1; }
+	.sample img { border-radius: 50%; max-width: none; }
+	.caption { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 17px 0 0; }
+	h2 { margin: 0 0 5px; font-size: clamp(22px, 2.05vw, 30px); letter-spacing: -.055em; line-height: 1.15; }
+	.caption p { margin: 0 0 16px; color: #526055; font-size: 14px; line-height: 1.5; max-width: 37ch; }
+	.pick { margin-top: auto; padding: 5px 0; gap: 6px; border: 0; background: transparent; font: 600 12px/1.4 var(--font-heading); color: #526055; cursor: pointer; }
+	.pick:hover { color: #15291b; text-decoration: underline; }
+	.pick[aria-pressed='true'] { color: #245332; }
+	.pick[aria-pressed='true'] path { fill: currentColor; }
+	footer { justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; margin-top: 28px; padding: 13px 0 24px; border-top: 1px solid #c8c8bb; }
+	footer p { margin: 0; color: #59665c; font-size: 12px; }
+	footer span { margin: 0 5px; color: #899588; }
+	@media (max-width: 850px) {
+		.intro { grid-template-columns: 1fr; gap: 18px; }
+		.reference { padding: 0; border: 0; gap: 10px; }
+		.reference img { width: 45px; height: 45px; }
+		.reference strong { font-size: 16px; }
+		.reference figcaption { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
+	}
+	@media (min-width: 651px) and (max-width: 850px) {
+		.discs { padding-inline: 8%; gap: 8px 0; }
+	}
+	@media (max-width: 650px) {
+		.mast-inner { min-height: 54px; }
+		.intro { padding: 30px 0 20px; }
+		.reference figcaption { display: grid; grid-template-columns: auto auto; gap: 0 8px; }
+		.reference small { grid-column: 1 / -1; }
+		.controls { align-items: flex-start; flex-direction: column; padding-block: 13px; }
+		.view-choice { align-self: flex-start; }
+		.options span { padding-inline: 11px; }
+		.gallery { grid-template-columns: 1fr; gap: 26px; }
+		.caption { padding-top: 12px; }
+		.caption p { margin-bottom: 7px; }
+		.discs { gap: 18px 0; }
+	}
+</style>

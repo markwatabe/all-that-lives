@@ -1,0 +1,164 @@
+# Close-ups: where the pattern is in a group's photo. Used when the group is one of
+# the pieces of a larger group's collage (see lib/collage.mjs). Kept by hand.
+#
+#   node | Commons file | fx,fy,zoom
+#
+# The crop is written as in picks.txt: the point to centre on, as fractions of the
+# photo's width and height, and how much of its shorter side to keep. A piece
+# round the edge of a collage shows only the middle two thirds or so of that, so
+# centre on the pattern itself and keep the crop tight: a small subject on a dark
+# or plain ground otherwise comes out as mostly ground. The file is named so that
+# a close-up is never applied to a different photo: change a group's photo and
+# its line here stops counting, until a new close-up is chosen for it. A line
+# for a group that is in no collage at present does nothing, and is kept for
+# when it is in one again.
+#
+# To choose one: `sheets.mjs detail <node>` draws the photo under a grid to read
+# the position from; `sheets.mjs collage` shows every collage with its pieces.
+
+Metazoa | File:Lion (Panthera leo) male 6y.jpg | 0.47,0.44,0.44
+Cnidaria | File:Moon jellyfish at Gota Sagher.JPG | 0.5,0.55,0.5
+Vertebrata | File:Three giraffes 01.jpg | 0.21,0.72,0.36
+Actinopterygii | File:Amphiprion ocellaris (Clown anemonefish) by Nick Hobgood.jpg | 0.67,0.61,0.34
+Chondrichthyes | File:Carcharhinus melanopterus Luc Viatour.jpg | 0.38,0.5,0.55
+Amphibia | File:Fire salamander (Salamandra Salamandra).jpg | 0.17,0.59,0.34
+Mammalia | File:Mountain gorilla (Gorilla beringei beringei) yawn.jpg | 0.6,0.42,0.45
+Aves | File:Merops apiaster 04.jpg | 0.36,0.48,0.34
+Squamata | File:Panther chameleon (Furcifer pardalis) male Nosy Be.jpg | 0.57,0.46,0.34
+Testudines | File:Hawaii turtle 2.JPG | 0.68,0.43,0.5
+Mollusca | File:Octopus marginatus.jpg | 0.42,0.52,0.4
+Gastropoda | File:Cepaea nemoralis Paarung-20230314-RM-110511.jpg | 0.73,0.42,0.5
+Neogastropoda | File:Murex pecten 001.JPG | 0.31,0.29,0.34
+Nudibranchia | File:Nembrotha kubaryana (Nudibranch).jpg | 0.74,0.62,0.34
+Helicoidea | File:Helicigona lapicida andorrica 01.jpg | 0.3,0.72,0.34
+Bivalvia | File:Almeja gigante (Tridacna maxima), Temple, Sharm el-Sheij, Egipto, 2022-03-26, DD 33.jpg | 0.32,0.57,0.34
+Cephalopoda | File:Ascarosepion latimanus (Reef cuttlefish) dark coloration.jpg | 0.35,0.57,0.34
+Polyplacophora | File:Tonicella lineata 1.jpg | 0.31,0.34,0.34
+Annelida | File:Spirobranchus giganteus (Christmastree Worm - yellow variation).jpg | 0.42,0.52,0.5
+Platyhelminthes | File:Pseudobiceros hancockanus.jpg | 0.62,0.52,0.5
+Nematoda | File:Varbuss.jpg | 0.62,0.44,0.5
+Arthropoda | File:Grapsus grapsus Galapagos Islands.jpg | 0.43,0.5,0.42
+Chelicerata | File:Nephila inaurata dsc07682.jpg | 0.46,0.47,0.5
+Araneae | File:Araneus diadematus (Clerck, 1757).JPG | 0.48,0.47,0.34
+Acariformes | File:Rust Mite, Aceria anthocoptes.jpg | 0.28,0.56,0.34
+Parasitiformes | File:Ixodus ricinus 5x.jpg | 0.52,0.42,0.6
+Opiliones | File:Phalangium opilio MHNT Profil.jpg | 0.45,0.7,0.4
+Pseudoscorpiones | File:Pseudoscorpion sp.jpg | 0.47,0.37,0.36
+Scorpiones | File:Asian forest scorpion in Khao Yai National Park.JPG | 0.49,0.63,0.34
+Pycnogonida | File:Araña marina (Anoplodactylus lentus), Nosy Sakatia, Madagascar, 2025-09-18, DD 15.jpg | 0.37,0.54,0.34
+Myriapoda | File:Anoplodesmus saussurii, India 2017.jpg | 0.5,0.4,0.34
+Malacostraca | File:KreeftbijDenOsse.jpg | 0.36,0.52,0.5
+Copepoda | File:Oczlik (Cyclops) - samica.jpg | 0.6,0.48,0.36
+Ostracoda | File:A micrograph showing four ostracods.jpg | 0.71,0.43,0.34
+Collembola | File:'Lucerneflea' Sminthurus viridis.jpg | 0.43,0.54,0.42
+Insecta | File:Sympetrum flaveolum - side (aka).jpg | 0.42,0.46,0.36
+Orthoptera | File:Bush-cricket 02 (MK).JPG | 0.66,0.7,0.36
+Hemiptera | File:Fruchtwanze Carpocoris fuscispinus-20190718-RM-080107.jpg | 0.38,0.58,0.4
+Heteroptera | File:Assassin bug (Rhynocoris iracundus) with bee (Apis ssp) prey.jpg | 0.46,0.47,0.36
+Sternorrhyncha | File:20220615 Anoecia corni.jpg | 0.4,0.6,0.4
+Cicadidae | File:Cicadidae with exuvia, immediately after moulting, in Laos, front view.jpg | 0.6,0.42,0.55
+Membracoidea | File:Stictocephala bisonia qtl4.jpg | 0.65,0.43,0.5
+Fulgoroidea | File:Pyrops connectens - Khao Sok National Park (41895867640).jpg | 0.49,0.31,0.34
+Miridae | File:Calocoris affinis.jpg | 0.42,0.38,0.5
+Pentatomoidea | File:Green shield bug (Palomena prasina) 3.jpg | 0.69,0.58,0.34
+Aphididae | File:Aphidoidea fight.jpg | 0.31,0.68,0.55
+Coccoidea | File:Mealybug PNr°0447.jpg | 0.5,0.39,0.34
+Coleoptera | File:Cetonia-aurata.jpg | 0.6,0.33,0.3
+Staphylinoidea | File:Ocypus olens 02.JPG | 0.6,0.4,0.5
+Scarabaeoidea | File:Xylotrupes socrates (Siamese rhinoceros beetle).jpg | 0.43,0.42,0.72
+Buprestidae | File:Chrysochroa rajah thailandica MHNT.ZOO.2004.0.520.jpg | 0.48,0.37,0.34
+Elateroidea | File:Cantharis livida.jpg | 0.52,0.5,0.6
+mrcaott387ott5668 | File:Aspidimorpha miliaris 03034.jpg | 0.5,0.49,0.34
+Caraboidea | File:Violettjooksik, Carabus violaceus.jpg | 0.52,0.47,0.5
+Dytiscidae | File:Dytiscus marginalis 01 by-dpckk.jpg | 0.3,0.6,0.5
+Lepidoptera | File:Old World swallowtail (Papilio machaon gorganus) underside Hungary.jpg | 0.77,0.47,0.36
+mrcaott677ott3236 | File:Vanessa cardui on Lavandula angustifolia-2459.jpg | 0.3,0.36,0.34
+Geometridae | File:Magpie moth (Abraxas grossulariata).jpg | 0.55,0.63,0.34
+mrcaott2624ott4617 | File:Calliteara pudibunda caterpillar.jpg | 0.75,0.45,0.34
+Crambidae | File:Aethaloessa calidalis by Kadavoor.jpg | 0.5,0.68,0.5
+Pyralidae | File:Papillon Oncocera semirubella.jpg | 0.38,0.42,0.5
+Tortricidae | File:Tortricidae Ptycholoma lecheana.jpg | 0.56,0.62,0.34
+Bombycoidea | File:Smerinthus ocellatus female - Keila.jpg | 0.28,0.64,0.34
+Trichoptera | File:2017.10.15.-25-Kirschgartshaeuser Schlaege Mannheim--Koecherfliege-Limnephilus rhombicus.jpg | 0.6,0.73,0.36
+Diptera | File:Calliphora sp Portrait.jpg | 0.2,0.31,0.32
+Calyptratae | File:Common green bottle flies (Lucilia sericata) female left and male Bürgerpark.jpg | 0.71,0.74,0.34
+Syrphidae | File:Hoverfly cockade stack-20190809-RM-064310.jpg | 0.35,0.57,0.45
+Asilidae | File:Asilidae 2 by kadavoor.jpg | 0.5,0.6,0.34
+Chironomidae | File:Non-Biting Diptera Midge Larva.jpg | 0.65,0.4,0.24
+Tipuloidea | File:Tipulidae Luc Viatour.jpg | 0.28,0.45,0.6
+Cecidomyiidae | File:Little Gall Midge (28324736641).jpg | 0.55,0.36,0.5
+Empidoidea | File:Empis livida (aka).jpg | 0.45,0.31,0.34
+Hymenoptera | File:Wasp May 2008-11.jpg | 0.5,0.55,0.36
+mrcaott470ott312081 | File:Bombus terrestris queen - Tilia cordata - Keila.jpg | 0.24,0.55,0.5
+Apoidea | File:Osmia rufa couple (aka).jpg | 0.67,0.68,0.34
+Formicidae | File:Camponotus herculeanus queen high res.jpg | 0.55,0.5,0.75
+Vespidae | File:Vespula germanica Richard Bartz.jpg | 0.47,0.56,0.34
+Ichneumonoidea | File:Ichneumon wasp (Ichneumonidae sp) female.jpg | 0.45,0.45,0.6
+Chalcidoidea | File:Chalcid Wasp - Torymus species, Coldstream, British Columbia.jpg | 0.51,0.54,0.34
+Tenthredinoidea | File:Tenthredo scrophulariae larva - Keila.jpg | 0.6,0.58,0.34
+Cynipoidea | File:Galappel (Cynips quercusfolii) 25-12-2024. (d.j.b).jpg | 0.4,0.42,0.5
+Fungi | File:Fly Agaric mushroom 04.jpg | 0.42,0.27,0.5
+Parmeliaceae | File:Hypogymnia physodes - Blasenflechte - Hesse - Germany - 02.jpg | 0.39,0.82,0.34
+Teloschistales | File:Xanthoria parietina 02.JPG | 0.45,0.4,0.34
+Lecanoraceae | File:Lecanora carpinea 347806138.jpg | 0.34,0.63,0.34
+Pleosporales | File:Microscope view of the Alternaria fungus 06.jpg | 0.52,0.42,0.8
+Helotiales | File:Chlorociboria-aeruginascens.jpg | 0.42,0.73,0.34
+Xylariales | File:Xylaria hypoxylon (candlestick fungus) location, Val Sinestra. 14-10-2024. (actm.) 01.jpg | 0.71,0.55,0.34
+Pezizales | File:Morchella conica 1 beentree.jpg | 0.55,0.38,0.5
+Basidiomycota | File:Boletus erythropus 2010 G3.jpg | 0.48,0.48,0.5
+Chloroplastida | File:Matteuccia struthiopteris fiddleheads.jpg | 0.36,0.35,0.5
+Magnoliopsida | File:Nelumbo nucifera, also known as Indian lotus in bud stage (Image 7 of 7).jpg | 0.61,0.42,0.34
+mrcaott248ott67236 | File:Digitalis purpurea - Panoramic trail - Northern Black Forest 01.jpg | 0.41,0.6,0.34
+mrcaott2ott557 | File:Vruchten van een Rosa canina 07-09-2026. (actm.) 01.jpg | 0.53,0.46,0.34
+Asterales | File:Dülmen, Weddern, Sonnenblumen -- 2026 -- 2005.jpg | 0.48,0.49,0.34
+Lamiales | File:Lavendelblüte-20220619-RM-160923.jpg | 0.28,0.57,0.34
+Rubiaceae | File:Ripe Seeds Coffee Robusta Coorg Karnataka India Feb24 D72 25688.jpg | 0.42,0.29,0.34
+Apocynaceae | File:Plumeria (Frangipani) flowers.jpg | 0.59,0.58,0.34
+Solanaceae | File:Tomato plant 2026 G2.jpg | 0.53,0.23,0.34
+mrcaott650ott16734 | File:Bloem van een Camellia × williamsii 'Roger Hall'. 20-04-2021 (actm.) 01.jpg | 0.41,0.39,0.34
+Apiales | File:Daucus-carota-Sitia-Crete-Greece.jpg | 0.55,0.55,0.34
+Fabales | File:Trifolium repens (inflorescense) Edit.jpg | 0.5,0.4,0.34
+Rosales | File:Bloemen van een meidoorn (Crataegus) 08-05-2022. (d.j.b).jpg | 0.59,0.63,0.34
+Myrtales | File:Fuchsia October 2014-1a.jpg | 0.47,0.64,0.34
+Malvales | File:Adansonia grandidieri04.jpg | 0.5,0.33,0.62
+Brassicales | File:Mustard Plant Flower with dew drops, Burj Bhalaike 01.jpg | 0.56,0.51,0.34
+mrcaott345ott1479 | File:Passiflora caerulea (makro close-up).jpg | 0.61,0.51,0.34
+Caryophyllales | File:Top Chin Cactus Ooty Jun25 A7CR 05768-856 zsp.jpg | 0.6,0.52,0.34
+Ranunculales | File:Papaver oriëntale. Locatie, Tuinen Mien Ruys 02.jpg | 0.73,0.53,0.34
+Proteales | File:Leucospermum cultivar.jpg | 0.64,0.44,0.34
+mrcaott121ott5390 | File:Formosa lily, Nagai Park, Osaka.jpg | 0.58,0.4,0.34
+mrcaott334ott80723 | File:Orchidaceae flowers - magenta colour.jpg | 0.72,0.53,0.34
+mrcaott3355ott25934 | File:Narcissus 'Ice Follies' 02.jpg | 0.54,0.4,0.34
+Poaceae | File:Wheat close-up.JPG | 0.61,0.44,0.34
+Bromeliaceae | File:Guzmania lingulata.jpg | 0.44,0.49,0.34
+Zingiberales | File:At Royal Botanic Gardens, Kew 2024 640 - Zingiber spectabile.jpg | 0.51,0.51,0.34
+Arecaceae | File:River bank of Don Khon with stilt wooden houses and leaning Arecaceae at golden hour from Don Det Laos.jpg | 0.33,0.42,0.5
+Alismatales | File:Anthurium (Flamingoplant) 12-08-2019 (actm) 01.jpg | 0.44,0.44,0.34
+Pandanales | File:Pandanus tectorius fruit (riped).JPG | 0.68,0.43,0.34
+Magnoliidae | File:Bloemknop van een Magnolia. 18-04-2021. (d.j.b).jpg | 0.52,0.52,0.34
+Acrogymnospermae | File:Pollen cone on a Ponderosa pine in Tuntorp, Brastad, Sweden.jpg | 0.46,0.32,0.34
+Polypodiopsida | File:Lady fern at Myrstigen trail 1.jpg | 0.33,0.3,0.34
+Bryophyta | File:Bilberry bush and moss in Gullmarsskogen ravine.jpg | 0.45,0.82,0.32
+Marchantiophyta | File:Pleurocladula albescens.jpg | 0.4,0.57,0.34
+Chlorophyta | File:Gutweed at low tide in Brofjorden 8.jpg | 0.54,0.59,0.34
+Desmidiales | File:Micrasterias rotata.jpg | 0.5,0.53,0.62
+SAR | File:Seaweed in Ensenada Baja California.jpg | 0.5,0.45,0.6
+Bacillariophyta | File:Coscinodiscus oculus-iridis (Ehrenberg) Ehrenberg 1840 diatom shell. Colored SEM image.jpg | 0.72,0.58,0.34
+Phaeophyceae | File:Fucus vesiculosus at Lyngen fjord, Troms, Norway, 2015 September.jpg | 0.41,0.54,0.34
+Peronosporomycetes | File:Phytophthora agathidicida sporangia and zoospores.tif | 0.61,0.46,0.34
+Ciliophora | File:Stentor roeseli composite image.jpg | 0.21,0.42,0.7
+Dinoflagellata | File:Noctiluca scintillans.jpg | 0.53,0.66,0.34
+Apicomplexa | File:Malaria.jpg | 0.31,0.21,0.34
+Rhizaria | File:Ammonia tepida.jpg | 0.21,0.51,0.34
+Rhodophyta | File:Red alga Ceramium tenuicorne.jpg | 0.35,0.4,0.6
+Excavata | File:Giardia lamblia in a late stage of cell division.jpg | 0.51,0.46,0.34
+Amoebozoa | File:Lycogala epidendrum Blutmilchpilz.jpg | 0.21,0.47,0.42
+mrcaott103ott41004 | File:Yersinia pestis fluorescent.jpeg | 0.43,0.57,0.34
+mrcaott89ott79418 | File:Rickettsia typhi.jpg | 0.36,0.75,0.34
+Salmonella | File:SalmonellaNIAID.jpg | 0.75,0.36,0.34
+Vibrionales | File:Vibrio vulnificus 01.png | 0.5,0.42,0.5
+Actinobacteria | File:Actinomyces israelii.jpg | 0.73,0.78,0.34
+Cyanobacteria | File:Arthrospira platensis.jpg | 0.21,0.39,0.34
+mrcaott184ott100016 | File:Clostridium botulinum 01.png | 0.27,0.43,0.34
+Spirochaetales | File:Borrelia burgdorferi (CDC-PHIL -6631) lores.jpg | 0.48,0.45,0.34
+Chlamydiae | File:Chlamydia-22Feb25.jpg | 0.54,0.58,0.34

@@ -1,0 +1,5 @@
+# API responses and source images downloaded while curating (re-creatable)
+.cache/
+# Local mirror of the storage bucket: the photos the page shows. They are
+# uploaded with upload.mjs and must not be committed.
+bucket/

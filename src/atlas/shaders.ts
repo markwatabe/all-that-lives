@@ -1,0 +1,352 @@
+// GLSL for the atlas. Three programs: the map itself (one full-screen pass that
+// resolves 2.4M hexagonal cells straight from textures), the photo medallions,
+// and the fine lines that join a medallion to its parent's in the web style.
+
+import { PROFILE_SIZE, WEB_DIP } from './edge';
+
+export const QUAD_VS = /* glsl */ `#version 300 es
+in vec2 aPos;
+void main() {
+	gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+export const MAP_FS = /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler2D;
+
+uniform vec2 uRes;       // drawing buffer size
+uniform vec2 uCenter;    // world position at the middle of the screen (cells)
+uniform float uZoom;     // device pixels per cell
+uniform vec2 uGrid;      // texture size in cells
+uniform sampler2D uColor;   // territory tint, premultiplied, mipmapped
+uniform sampler2D uBorder;  // rgb: importance of the E / NE / NW edge, a: their max (max-mipmapped)
+uniform usampler2D uIdx;    // species index + 1, 0 over ocean
+uniform vec4 uHover;     // species interval under the pointer (xy) and the one it just left (zw), as index + 1
+uniform vec4 uHoverAmt;  // how strongly each is highlighted (xy) and how far the rest of the map recedes for each (zw)
+uniform vec3 uSelect;    // species interval that is selected (xy, as index + 1) and how strongly it is marked (z)
+uniform float uPx;       // device pixel ratio
+
+out vec4 outColor;
+
+const float S3 = 0.8660254037844386;
+
+// Which hexagon a world position falls in (offset coordinates: col, row).
+ivec2 cellAt(vec2 w) {
+	float rf = w.y / S3;
+	float qf = w.x - 0.5 * rf;
+	float sf = -qf - rf;
+	float rq = round(qf), rr = round(rf), rs = round(sf);
+	float dq = abs(rq - qf), dr = abs(rr - rf), ds = abs(rs - sf);
+	if (dq > dr && dq > ds) rq = -rr - rs;
+	else if (dr > ds) rr = -rq - rs;
+	int row = int(rr);
+	return ivec2(int(rq) + (row >> 1), row);
+}
+
+bool inGrid(ivec2 c) {
+	return c.x >= 0 && c.y >= 0 && c.x < int(uGrid.x) && c.y < int(uGrid.y);
+}
+
+float idAt(vec2 w) {
+	ivec2 c = cellAt(w);
+	return inGrid(c) ? float(texelFetch(uIdx, c, 0).r) : 0.0;
+}
+
+// An edge's stored value is 12*log2(species in the largest clade it bounds).
+// Turn that into how big that clade is on screen right now, in CSS pixels.
+float cladePx(float s) {
+	return s > 254.5 ? 1.0e5 : (uZoom / uPx) * exp2(s / 24.0);
+}
+
+// Outlines appear once the clade they enclose is big enough to read, and get
+// heavier as it grows: a cartographer's hierarchy of borders.
+float lineAlpha(float s) {
+	if (s < 0.5) return 0.0;
+	float d = cladePx(s);
+	return smoothstep(14.0, 52.0, d) * mix(0.42, 0.9, smoothstep(60.0, 900.0, d));
+}
+
+float lineHalfWidth(float s) {
+	return uPx * mix(0.5, 1.35, smoothstep(70.0, 1100.0, cladePx(s)));
+}
+
+float edge(float s, float distPx) {
+	float w = lineHalfWidth(s);
+	return lineAlpha(s) * (1.0 - smoothstep(w - 0.55, w + 0.55, distPx));
+}
+
+float hash(float n) {
+	return fract(sin(n * 12.9898) * 43758.5453);
+}
+
+// x: 1 inside the species interval, y: 1 along its outline
+vec2 highlight(vec2 range, float id, vec4 around) {
+	if (range.y <= range.x) return vec2(0.0);
+	float inside = step(range.x, id) * step(id, range.y - 0.5);
+	vec4 near4 = step(vec4(range.x), around) * step(around, vec4(range.y - 0.5));
+	float rim = step(0.5, dot(abs(near4 - inside), vec4(1.0)));
+	return vec2(inside, rim);
+}
+
+void main() {
+	vec2 px = gl_FragCoord.xy - 0.5 * uRes;
+	vec2 w = uCenter + vec2(px.x, -px.y) / uZoom;
+	vec2 uv = vec2((w.x + 0.25) / uGrid.x, (w.y / S3 + 0.5) / uGrid.y);
+	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	float lod = max(0.0, -log2(uZoom));
+	float near = smoothstep(1.3, 2.8, uZoom);
+
+	// ── far: cells are smaller than pixels, so let the mip chains do the work
+	vec4 land = texture(uColor, uv) * inside;
+	float sFar = textureLod(uBorder, uv, lod).a * 255.0 * inside;
+	float line = min(1.0, lineAlpha(sFar) * 1.7);
+
+	// ── near: resolve the actual hexagon under this pixel
+	float cellShade = 1.0;
+	if (near > 0.0) {
+		ivec2 c = cellAt(w);
+		vec4 nLand = vec4(0.0);
+		float nLine = 0.0;
+		if (inGrid(c)) {
+			int odd = c.y & 1;
+			vec2 centre = vec2(float(c.x) + 0.5 * float(odd), float(c.y) * S3);
+			vec2 d = w - centre;
+			nLand = texelFetch(uColor, c, 0);
+			vec3 b0 = texelFetch(uBorder, c, 0).rgb * 255.0;
+			float bW = inGrid(c + ivec2(-1, 0)) ? texelFetch(uBorder, c + ivec2(-1, 0), 0).r * 255.0 : 0.0;
+			ivec2 cSW = c + ivec2(odd - 1, -1);
+			ivec2 cSE = c + ivec2(odd, -1);
+			float bSW = inGrid(cSW) ? texelFetch(uBorder, cSW, 0).g * 255.0 : 0.0;
+			float bSE = inGrid(cSE) ? texelFetch(uBorder, cSE, 0).b * 255.0 : 0.0;
+
+			// distance (in device px) from this pixel to each of the six edges
+			float e0 = (0.5 - d.x) * uZoom;
+			float e1 = (0.5 - dot(d, vec2(0.5, S3))) * uZoom;
+			float e2 = (0.5 - dot(d, vec2(-0.5, S3))) * uZoom;
+			float e3 = (0.5 + d.x) * uZoom;
+			float e4 = (0.5 + dot(d, vec2(0.5, S3))) * uZoom;
+			float e5 = (0.5 + dot(d, vec2(-0.5, S3))) * uZoom;
+			nLine = max(max(edge(b0.r, e0), edge(b0.g, e1)), edge(b0.b, e2));
+			nLine = max(nLine, max(edge(bW, e3), max(edge(bSW, e4), edge(bSE, e5))));
+
+			// once cells are large, give each species its own bead
+			float eMin = min(min(min(e0, e1), min(e2, e3)), min(e4, e5));
+			float bead = smoothstep(5.0, 13.0, uZoom / uPx);
+			float gap = 1.0 - smoothstep(0.0, 1.1 * uPx, eMin);
+			cellShade = 1.0 - bead * (0.2 * gap) + bead * 0.07 * (eMin / (0.5 * uZoom) - 0.45);
+			float id = float(texelFetch(uIdx, c, 0).r);
+			cellShade *= 1.0 + smoothstep(2.5, 7.0, uZoom / uPx) * 0.075 * (hash(id) - 0.5);
+		}
+		land = mix(land, nLand, near);
+		line = mix(line, nLine, near);
+	}
+
+	// ── land shading: soft shelf toward the coast, faint trough along major borders
+	float interior = textureLod(uColor, uv, lod + 3.5).a * inside;
+	float trough = lineAlpha(textureLod(uBorder, uv, lod + 2.0).a * 255.0 * inside);
+	vec3 rgb = land.rgb * cellShade;
+	rgb *= mix(0.84, 1.0, smoothstep(0.45, 0.98, interior));
+	rgb *= 1.0 - 0.09 * trough * (1.0 - near * 0.6);
+	rgb *= 1.0 - 0.72 * line;
+
+	// ── ocean
+	vec2 sp = gl_FragCoord.xy / uRes - 0.5;
+	vec3 ocean = mix(vec3(0.043, 0.058, 0.094), vec3(0.022, 0.03, 0.052), smoothstep(0.1, 0.75, length(sp)));
+	float halo = textureLod(uColor, uv, lod + 4.5).a * inside;
+	ocean += vec3(0.035, 0.07, 0.11) * halo * halo * 1.5;
+
+	vec3 col = ocean * (1.0 - land.a) + rgb;
+
+	// ── hover: a quiet lift for the territory under the pointer, a fine outline,
+	// and the rest of the map receding a touch. Two territories are tracked so
+	// that moving from one to the next cross-fades instead of jumping.
+	//
+	// The selected territory keeps a firmer outline for as long as it is
+	// selected, so that the card beside the map has a place on it.
+	if (max(max(uHoverAmt.x, uHoverAmt.y), uSelect.z) > 0.002) {
+		float o = 1.2 * uPx / uZoom;
+		float id = idAt(w);
+		vec4 around = vec4(idAt(w + vec2(o, 0.0)), idAt(w - vec2(o, 0.0)), idAt(w + vec2(0.0, o)), idAt(w - vec2(0.0, o)));
+		vec2 hNow = highlight(uHover.xy, id, around) * uHoverAmt.x;
+		vec2 hOld = highlight(uHover.zw, id, around) * uHoverAmt.y;
+		float lift = max(hNow.x, hOld.x);
+		float rim = max(hNow.y, hOld.y);
+		float recede = max(uHoverAmt.x * uHoverAmt.z, uHoverAmt.y * uHoverAmt.w) * (1.0 - lift);
+		col *= 1.0 - 0.1 * recede;
+		col = col * (1.0 + 0.045 * lift) + 0.01 * lift;
+		col = mix(col, vec3(1.0, 0.98, 0.93), rim * mix(0.3, 0.52, near));
+		if (uSelect.z > 0.002) {
+			// a white line cased in shadow, so that it tells on any colour
+			float q = 1.6 * o;
+			vec4 wide = vec4(idAt(w + vec2(q, q)), idAt(w + vec2(-q, q)), idAt(w + vec2(q, -q)), idAt(w - vec2(q, q)));
+			float line = highlight(uSelect.xy, id, around).y;
+			float casing = highlight(uSelect.xy, id, wide).y * (1.0 - line);
+			col *= 1.0 - 0.38 * casing * uSelect.z;
+			col = mix(col, vec3(1.0, 0.99, 0.96), line * uSelect.z * mix(0.82, 0.95, near));
+		}
+	}
+
+	// ── vignette
+	col *= 1.0 - 0.22 * smoothstep(0.35, 0.85, length(sp));
+	outColor = vec4(col, 1.0);
+}`;
+
+// Puts the copy kept of the map back on screen, pixel for pixel (see frame in app.ts).
+export const COPY_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uMap;
+out vec4 outColor;
+void main() {
+	outColor = texelFetch(uMap, ivec2(gl_FragCoord.xy), 0);
+}`;
+
+export const MEDAL_VS = /* glsl */ `#version 300 es
+in vec2 aCorner;   // unit quad corner, -1..1
+in vec4 aPlace;    // centre x, centre y (device px, origin top-left), radius px, alpha
+in vec4 aUv;       // u0, v0, u size, v size
+in vec4 aStyle;    // tint rgb (used when the photo has not loaded), has-photo flag
+in vec4 aEdge;     // by depth: ripples round the edge, how far they dip in (fraction of the radius); shadow reach px; selected
+in float aRow;     // as a web: which row of uProfile holds the heights round this photo's edge (as a v coordinate)
+uniform vec2 uRes;
+out vec2 vLocal;
+out float vRadius;
+out float vAlpha;
+out vec4 vUv;
+out vec4 vStyle;
+out vec4 vEdge;
+out float vRow;
+void main() {
+	// room for the shadow, which falls a little below the photo
+	float ext = aPlace.z + 1.3 * aEdge.z + 1.5;
+	vec2 p = aPlace.xy + aCorner * ext;
+	vLocal = aCorner * ext;
+	vRadius = aPlace.z;
+	vAlpha = aPlace.w;
+	vUv = aUv;
+	vStyle = aStyle;
+	vEdge = aEdge;
+	vRow = aRow;
+	gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
+export const MEDAL_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform sampler2D uProfile;  // as a web: how high the edge stands round each photo (0 the plain edge, 1 a crest), a row apiece
+uniform vec2 uWeb;           // how far the web style is in force (0: ripples by depth), and how far its lines have come in
+uniform float uPx;
+in vec2 vLocal;
+in float vRadius;
+in float vAlpha;
+in vec4 vUv;
+in vec4 vStyle;
+in vec4 vEdge;
+in float vRow;
+out vec4 outColor;
+
+const float PI = 3.141592653589793;
+const float WEB_DIP = ${WEB_DIP};
+const float PROFILE = ${PROFILE_SIZE}.0;
+
+// How far inside the photo's edge a point is, in pixels (negative outside).
+//
+// The edge is a circle let in a little everywhere but at its crests, which
+// touch the full radius. Drawn by depth, the crests are ripples all the way
+// round (one of them at the top), more of them the deeper the group is nested.
+// Drawn as a web, there is a crest wherever a line leaves for another photo, at
+// the heights laid out in uProfile. edge.ts holds the rules for both, and cuts
+// the photos shown off the map to match.
+float inEdge(vec2 p, float r) {
+	float d = length(p);
+	// (well inside either edge: no need to work out where it runs)
+	if (d < 0.5 * r) return r * (1.0 - max(vEdge.y, WEB_DIP)) - d;
+	float at = atan(p.y, p.x);
+	// by depth: how far in the edge lies here, and how fast that changes round it
+	float turn = vEdge.x * (at + 0.5 * PI);
+	float inset = vEdge.y * 0.5 * (1.0 - cos(turn));
+	float slope = vEdge.y * 0.5 * vEdge.x * sin(turn);
+	if (uWeb.x > 0.0) {
+		float u = at / (2.0 * PI);
+		float here = textureLod(uProfile, vec2(u, vRow), 0.0).r;
+		float next = textureLod(uProfile, vec2(u + 1.0 / PROFILE, vRow), 0.0).r;
+		inset = mix(inset, WEB_DIP * uWeb.y * (1.0 - here), uWeb.x);
+		slope = mix(slope, WEB_DIP * uWeb.y * (here - next) * PROFILE / (2.0 * PI), uWeb.x);
+	}
+	// where the edge runs at a slant, measure across it, not along the radius
+	float slant = r * slope / d;
+	return (r * (1.0 - inset) - d) / sqrt(1.0 + slant * slant);
+}
+
+void main() {
+	float d = length(vLocal);
+	float r = vRadius;
+	float e = inEdge(vLocal, r);
+	float disc = smoothstep(0.0, 1.2, e);
+	vec2 uv01 = clamp(vLocal / r * 0.5 + 0.5, 0.0, 1.0);
+	vec3 photo = texture(uTex, vUv.xy + uv01 * vUv.zw).rgb;
+	// before the photo arrives: a quiet tinted disc
+	vec3 blank = vStyle.rgb * (0.75 + 0.35 * (0.5 - uv01.y));
+	vec3 col = mix(blank, photo, vStyle.a);
+	col *= mix(1.0, 0.86, smoothstep(0.72, 1.0, d / r));
+	// pale rim, like a mounted specimen: it follows the ripples, and is whiter and heavier on the selected photo
+	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w);
+	float onRim = 1.0 - smoothstep(rim, rim + 1.0, e);
+	col = mix(col, mix(vec3(0.96, 0.94, 0.9), vec3(1.0), vEdge.w), onRim * mix(0.92, 1.0, vEdge.w));
+	// soft shadow, cast a little downward: the closer a photo lies to the map, the less of it there is
+	float reach = vEdge.z;
+	float sh = smoothstep(-reach, 1.0, inEdge(vLocal - vec2(0.0, 0.3 * reach), r));
+	sh = sh * sh * 0.6 * (1.0 - disc);
+	outColor = vec4(col * disc * vAlpha, (disc + sh) * vAlpha);
+}`;
+
+export const LINK_VS = /* glsl */ `#version 300 es
+in vec2 aCorner;   // unit quad corner: x along the line, y across it, -1..1
+in vec4 aEnds;     // from the parent's photo (x, y) to the child's (x, y), in device px from the top left
+in vec4 aLook;     // opacity; half the width at the parent's end and at the child's, px; how far it is lit, as part of the selection's lineage
+uniform vec2 uRes;
+uniform float uPx;
+out float vAcross;
+out vec2 vEnds;
+out vec4 vLook;
+void main() {
+	vec2 along = aEnds.zw - aEnds.xy;
+	float len = length(along);
+	vec2 across = vec2(-along.y, along.x) / max(len, 1e-4);
+	// (room for the swell at the parent's end, the casing of a lit line and the soft edge)
+	float reach = max(aLook.y, aLook.z) * 2.0 + 2.0 * uPx + 1.0;
+	float t = aCorner.x * 0.5 + 0.5;
+	vec2 p = aEnds.xy + along * t + across * aCorner.y * reach;
+	vAcross = aCorner.y * reach;
+	vEnds = vec2(t, 1.0 - t) * len;
+	vLook = aLook;
+	gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
+export const LINK_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform float uPx;
+uniform float uFlow;   // how far the dashes of a lit line have run, px
+uniform float uMotion; // 0 when movement is to be kept down: a lit line is then solid
+in float vAcross;  // distance from the middle of the line, px
+in vec2 vEnds;     // distance along it from the parent's end and from the child's, px
+in vec4 vLook;
+out vec4 outColor;
+void main() {
+	// thick at the parent's end and fine at the child's: the line shows which way the tree runs
+	float half_ = mix(vLook.y, vLook.z, vEnds.x / max(vEnds.x + vEnds.y, 1e-3));
+	// and it swells where it leaves the parent, as though drawn out of the rim
+	// (not a line that starts out fine, for want of room among its neighbours)
+	float swell = 1.0 - smoothstep(0.0, 14.0 * uPx, vEnds.x);
+	half_ *= 1.0 + swell * swell * clamp((vLook.y - vLook.z) / (0.9 * uPx), 0.0, 1.0);
+	float away = abs(vAcross);
+	float body = 1.0 - smoothstep(half_ - 0.5, half_ + 0.5, away);
+	// Lit, it is all but solid and cased in shadow, so as to tell on any colour,
+	// and dashes of light run down it from the parent.
+	float lit = vLook.w;
+	float turn = fract((vEnds.x - uFlow) / (18.0 * uPx));
+	float dash = mix(1.0, smoothstep(0.0, 0.14, turn) * (1.0 - smoothstep(0.52, 0.66, turn)), uMotion);
+	float a = body * mix(vLook.x, 0.42 + 0.58 * dash, lit);
+	float casing = 0.45 * lit * (1.0 - smoothstep(half_ + 0.5, half_ + 0.5 + 1.8 * uPx, away));
+	outColor = vec4(mix(vec3(0.96, 0.94, 0.9), vec3(1.0, 0.99, 0.96), lit) * a, a + casing * (1.0 - a));
+}`;

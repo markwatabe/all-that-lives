@@ -1,0 +1,376 @@
+# Major groups that get a hand-picked photo on the atlas.
+#
+#   node | label | image search terms | outside or continents (optional)
+#
+# node   A taxon name as it appears in the Open Tree synthetic tree, "ott<id>"
+#        to disambiguate, or the raw "mrcaott…" label of an unnamed clade (many
+#        familiar groups - orchids, butterflies, monocots - are not single named
+#        nodes in the synthesis, so they are pinned to the clade that holds them).
+# label  The short everyday name shown on hover.
+# terms  Wikimedia Commons search terms used to gather candidates.
+#        Featured pictures are searched first, then quality images, then
+#        everything. Start the terms with "quality:" or "any:" to skip the
+#        earlier pools when they only turn up lookalikes (rust the metal for
+#        rust fungi, the Tarantula Nebula for tarantulas).
+# outside  Marks the major areas of the map: their names are written in the
+#        water around it, joined to their photos by a line. A whole continent
+#        so marked (Animals, Plants, Fungi) is named but not pictured on the
+#        map: the name stands for it, and the photos begin with what is in it.
+# continents  Marks a group that is not one landmass but several: every group
+#        listed directly inside it here is a continent of its own, set apart
+#        from the others by water. A group with none listed around it (Bacteria,
+#        Archaea) is a continent as it stands. The few small lineages inside a
+#        marked group that belong to none of its continents become islands.
+
+# ───────────────────────────── domains ─────────────────────────────
+# These three have no group listed around them, which makes them the regions
+# of the map: they stand in a row with open ocean between, west to east in
+# the order of these lines, and each has its name written beneath its land
+# (so none has a photo on the map). Archaea are in the middle as the nearer
+# relatives of complex cells (the cell complex life descends from was an
+# archaeon).
+Bacteria | Bacteria | "Escherichia coli" OR bacteria OR bacterium OR Staphylococcus
+Archaea | Archaea | archaea OR Halobacterium OR haloarchaea OR Sulfolobus
+ott304358 | Complex-celled life | "fluorescent cells" OR "endothelial cells" OR "HeLa cells" OR mitosis | continents
+
+# ───────────────────────────── animals ─────────────────────────────
+Metazoa | Animals | tiger OR lion OR "red fox" OR elephant | outside
+Porifera | Sponges | sponge OR Porifera OR Aplysina
+Cnidaria | Jellyfish, corals & anemones | jellyfish OR Chrysaora OR "Aurelia aurita" OR medusa
+Anthozoa | Corals & sea anemones | "sea anemone" OR anemone OR Actiniaria OR Anthozoa
+Scleractinia | Stony corals | coral OR Scleractinia OR Acropora OR "brain coral"
+Octocorallia | Soft corals & sea fans | gorgonian OR "soft coral" OR "sea fan" OR Alcyonacea OR "sea pen"
+Hydrozoa | Hydrozoans | Hydrozoa OR Physalia OR hydroid OR siphonophore OR Porpita
+Scyphozoa | True jellyfish | jellyfish OR Scyphozoa OR Rhizostoma OR Cotylorhiza OR Pelagia
+ott641212 | Comb jellies | ctenophore OR "comb jelly" OR Mnemiopsis OR Beroe OR Ctenophora
+Echinodermata | Starfish, urchins & kin | starfish OR "sea star" OR echinoderm
+Asteroidea | Sea stars | starfish OR "sea star" OR Asteroidea
+Ophiuroidea | Brittle stars | "brittle star" OR Ophiuroidea OR Ophiothrix OR Ophiura
+Echinoidea | Sea urchins | "sea urchin" OR Echinoidea OR Echinus OR "sand dollar"
+Holothuroidea | Sea cucumbers | "sea cucumber" OR Holothuria OR Holothuroidea
+Crinoidea | Feather stars | crinoid OR "feather star" OR Crinoidea
+Tunicata | Sea squirts | tunicate OR ascidian OR "sea squirt" OR Ascidiacea
+Vertebrata | Vertebrates | "sea turtle" OR "Chelonia mydas" OR giraffe OR "Loxodonta africana" | outside
+Actinopterygii | Ray-finned fishes | clownfish OR Amphiprion OR mandarinfish OR "Synchiropus splendidus" OR fish
+Percomorphaceae | Spiny-rayed fishes | lionfish OR Pterois OR butterflyfish OR Chaetodon OR angelfish OR Pomacanthus
+Cypriniformes | Carps & minnows | carp OR Cyprinus OR goldfish OR koi OR Cyprinidae OR barb
+Siluriformes | Catfishes | catfish OR Siluriformes OR Corydoras OR Silurus
+Characiformes | Characins | piranha OR tetra OR Characidae OR Characiformes
+Cichlidae | Cichlids | cichlid OR Cichlidae OR discus OR Symphysodon OR Pterophyllum
+Gobiiformes | Gobies | goby OR Gobiidae OR mudskipper OR Periophthalmus
+Tetraodontiformes | Pufferfishes & kin | pufferfish OR boxfish OR Tetraodontidae OR triggerfish OR Ostraciidae
+Salmoniformes | Salmon & trout | Oncorhynchus OR Salmo OR Salvelinus OR Thymallus OR Coregonus
+Chondrichthyes | Sharks & rays | shark OR "manta ray" OR stingray OR Carcharodon OR Carcharhinus
+Amphibia | Amphibians | salamander OR "Salamandra salamandra" OR newt OR axolotl
+Anura | Frogs & toads | frog OR "tree frog" OR Agalychnis OR Dendrobates OR Hyla
+Caudata | Salamanders & newts | salamander OR newt OR Triturus OR Ichthyosaura OR Ambystoma
+Gymnophiona | Caecilians | caecilian OR Gymnophiona OR Ichthyophis
+Mammalia | Mammals | "Panthera tigris" OR "Vulpes vulpes" OR "Ailurus fulgens" OR gorilla
+Rodentia | Rodents | squirrel OR Sciurus OR marmot OR mouse OR capybara OR chipmunk
+Chiroptera | Bats | bat OR Chiroptera OR "flying fox" OR Pteropus OR Myotis
+Primates | Primates | macaque OR gorilla OR lemur OR chimpanzee OR orangutan OR monkey
+# (The way down to ourselves, each step with its photo. Humans are marked
+# "outside" so that the map says where we are from the opening view on: two
+# cells in two million are not found by looking.)
+mrcaott83926ott96938 | Apes | gibbon OR Hylobates OR siamang OR Nomascus OR Symphalangus
+mrcaott83926ott6145147 | Great apes | orangutan OR Pongo OR chimpanzee OR "Pan troglodytes" OR bonobo
+ott770315 | Humans | any: "Homo sapiens" OR human OR people | outside
+Carnivora | Carnivores | leopard OR wolf OR lion OR bear OR otter OR lynx
+Artiodactyla | Deer, cattle, pigs & whales | deer OR giraffe OR antelope OR bison OR hippopotamus OR ibex
+Cetacea | Whales & dolphins | whale OR dolphin OR orca OR "Megaptera novaeangliae" OR Tursiops
+Perissodactyla | Horses, rhinos & tapirs | zebra OR horse OR rhinoceros OR tapir OR Equus
+Eulipotyphla | Hedgehogs, shrews & moles | hedgehog OR Erinaceus OR shrew OR Talpa
+Metatheria | Marsupials | kangaroo OR koala OR wallaby OR possum OR wombat OR Macropus
+Lagomorpha | Rabbits, hares & pikas | hare OR rabbit OR Lepus OR pika OR Oryctolagus
+Afrotheria | Elephants, manatees & kin | elephant OR Loxodonta OR Elephas OR manatee OR hyrax
+ott847764 | Sloths, anteaters & armadillos | sloth OR armadillo OR anteater OR Bradypus
+Aves | Birds | kingfisher OR "Alcedo atthis" OR "bee-eater" OR Merops OR puffin
+Passeriformes | Songbirds | robin OR "Erithacus rubecula" OR "blue tit" OR warbler OR finch OR bluebird
+Psittaciformes | Parrots | parrot OR macaw OR lorikeet OR cockatoo OR parakeet
+Accipitriformes | Hawks, eagles & vultures | eagle OR hawk OR buzzard OR vulture OR Haliaeetus
+Strigiformes | Owls | owl OR Bubo OR Athene OR Strix OR "Tyto alba"
+Anseriformes | Ducks, geese & swans | duck OR goose OR swan OR mallard OR "Aix galericulata"
+Galliformes | Pheasants & grouse | pheasant OR peacock OR peafowl OR grouse OR Pavo
+Columbiformes | Pigeons & doves | pigeon OR dove OR Columba OR Streptopelia
+Piciformes | Woodpeckers & toucans | woodpecker OR toucan OR barbet OR Dendrocopos OR Ramphastos
+Apodiformes | Hummingbirds & swifts | hummingbird OR Trochilidae OR Calypte OR Archilochus
+Sphenisciformes | Penguins | penguin OR Aptenodytes OR Pygoscelis OR Spheniscus
+Palaeognathae | Ostriches & kin | ostrich OR emu OR cassowary OR kiwi OR rhea OR Struthio
+Procellariiformes | Albatrosses & petrels | albatross OR petrel OR shearwater OR Diomedea
+Falconiformes | Falcons | falcon OR kestrel OR "Falco tinnunculus" OR "Falco peregrinus"
+Squamata | Lizards & snakes | chameleon OR Chamaeleo OR Furcifer OR lizard
+Serpentes | Snakes | snake OR viper OR python OR cobra OR Vipera OR Natrix
+Gekkota | Geckos | gecko OR Gekkonidae OR Phelsuma OR Gekko
+Iguania | Iguanas, agamas & chameleons | iguana OR agama OR anole OR Anolis OR "Agama agama"
+Anguimorpha | Monitor lizards & kin | "monitor lizard" OR Varanus OR "Komodo dragon" OR "slow worm"
+Testudines | Turtles & tortoises | turtle OR tortoise OR terrapin OR Testudo OR Chelonia
+Mollusca | Mollusks | nautilus OR octopus OR "Nautilus pompilius" OR cuttlefish | outside
+Gastropoda | Snails & slugs | snail OR "Helix pomatia" OR Cepaea OR slug
+Neogastropoda | Whelks & cone snails | Conus OR whelk OR murex OR "cone snail" OR Muricidae
+Nudibranchia | Nudibranchs | nudibranch OR Nudibranchia OR Chromodoris OR "sea slug" OR Nembrotha
+Helicoidea | Land snails | "land snail" OR Cepaea OR Helicidae OR "garden snail" OR "Cornu aspersum"
+Bivalvia | Clams, mussels & scallops | scallop OR mussel OR clam OR oyster OR Tridacna OR Pecten
+Cephalopoda | Octopuses & squids | octopus OR squid OR cuttlefish OR Sepia OR Loligo
+Polyplacophora | Chitons | chiton OR Polyplacophora OR Tonicella
+Annelida | Segmented worms | "christmas tree worm" OR Spirobranchus OR polychaete OR "fan worm" OR Sabella OR "feather duster worm"
+Clitellata | Earthworms & leeches | quality: Lumbricus OR Lumbricidae OR Eisenia OR Hirudo OR Glossiphonia
+Platyhelminthes | Flatworms | flatworm OR Pseudoceros OR Platyhelminthes OR planarian OR Pseudobiceros
+Trematoda | Flukes | any: Schistosoma OR Fasciola OR Trematoda OR Digenea OR Dicrocoelium OR Clonorchis
+Cestoda | Tapeworms | tapeworm OR Taenia OR Cestoda OR scolex
+Bryozoa | Moss animals | quality: Membranipora OR Pectinatella OR Cristatella OR Flustra OR Bugula OR Bryozoa
+Monogononta | Rotifers | rotifer OR Rotifera OR Brachionus
+Brachiopoda | Lamp shells | brachiopod OR Brachiopoda OR Lingula OR Terebratulina
+Nemertea | Ribbon worms | nemertean OR "ribbon worm" OR Nemertea OR Lineus
+Nematoda | Roundworms | nematode OR "Caenorhabditis elegans" OR roundworm OR Nematoda
+Tardigrada | Water bears | any: tardigrade OR Milnesium OR Hypsibius OR Tardigrada OR Echiniscus OR Ramazzottius
+Onychophora | Velvet worms | "velvet worm" OR Onychophora OR Peripatus OR Euperipatoides
+Arthropoda | Arthropods | Grapsus
+Chelicerata | Spiders, scorpions & mites | "Argiope bruennichi" OR "wasp spider" OR Nephila OR "Argiope" | outside
+Araneae | Spiders | spider OR Araneus OR "garden spider" OR Araneae
+Salticidae | Jumping spiders | "jumping spider" OR Salticidae OR Phidippus OR Hyllus
+Araneoidea | Orb-weaver spiders | "orb weaver" OR "Araneus diadematus" OR Araneidae OR Gasteracantha OR "spider web"
+Lycosidae | Wolf spiders | "wolf spider" OR Lycosidae OR Pardosa OR Hogna
+Thomisidae | Crab spiders | "crab spider" OR Thomisidae OR Misumena OR Thomisus
+Mygalomorphae | Tarantulas | tarantula OR Theraphosidae OR Brachypelma OR Poecilotheria
+Acariformes | Mites | mite OR Trombidium OR "velvet mite" OR Acari OR Tetranychus
+Parasitiformes | Ticks | tick OR Ixodes OR Ixodidae OR Dermacentor
+Opiliones | Harvestmen | harvestman OR Opiliones OR Phalangium OR harvestmen
+Pseudoscorpiones | Pseudoscorpions | pseudoscorpion OR Pseudoscorpiones OR Chelifer OR Neobisium
+Scorpiones | Scorpions | quality: Buthus OR Hottentotta OR Androctonus OR Pandinus OR Heterometrus OR Centruroides OR Euscorpius
+Pycnogonida | Sea spiders | "sea spider" OR Pycnogonida OR pycnogonid
+Xiphosura | Horseshoe crabs | "horseshoe crab" OR Limulus OR Tachypleus
+Myriapoda | Centipedes & millipedes | millipede OR centipede OR Myriapoda OR Scolopendra
+Diplopoda | Millipedes | millipede OR Diplopoda OR Glomeris OR Julida
+Chilopoda | Centipedes | centipede OR Scolopendra OR Lithobius OR Scutigera
+Malacostraca | Crabs, shrimp & woodlice | Homarus OR Panulirus OR Astacus OR Procambarus OR Nephrops OR Palinurus | outside
+Decapoda | Crabs, lobsters & shrimp | crab OR lobster OR shrimp OR crayfish OR Decapoda
+Brachyura | Crabs | crab OR Brachyura OR "ghost crab" OR Carcinus OR Callinectes OR Ocypode
+Caridea | Shrimp | shrimp OR Caridea OR Periclimenes OR Lysmata OR prawn OR Stenopus
+Anomura | Hermit crabs & kin | "hermit crab" OR Paguroidea OR "squat lobster" OR Anomura OR Coenobita
+Amphipoda | Amphipods | amphipod OR Amphipoda OR Gammarus
+Isopoda | Woodlice & isopods | quality: Armadillidium OR Porcellio OR Oniscus OR Ligia OR Bathynomus OR Porcellionides
+Stomatopoda | Mantis shrimp | "mantis shrimp" OR Odontodactylus OR Stomatopoda
+Copepoda | Copepods | copepod OR Copepoda OR Cyclops OR Calanus
+Ostracoda | Seed shrimp | ostracod OR Ostracoda
+Branchiopoda | Water fleas & fairy shrimp | Daphnia OR "water flea" OR "fairy shrimp" OR Triops OR Artemia
+Thecostraca | Barnacles | barnacle OR Cirripedia OR Balanus OR Lepas OR Pollicipes
+Collembola | Springtails | springtail OR Collembola OR Sminthurus OR Orchesella
+Insecta | Insects | dragonfly OR Sympetrum OR Libellula OR "Mantis religiosa" | outside
+Odonata | Dragonflies & damselflies | dragonfly OR Odonata OR "Libellula depressa" OR Aeshna OR Anax
+Anisoptera | Dragonflies | dragonfly OR Anisoptera OR Orthetrum OR Crocothemis OR Sympetrum
+Zygoptera | Damselflies | damselfly OR Zygoptera OR Calopteryx OR Coenagrion OR Ischnura
+Ephemeroptera | Mayflies | mayfly OR Ephemeroptera OR Ephemera
+Orthoptera | Grasshoppers & crickets | grasshopper OR Orthoptera OR locust OR katydid
+Ensifera | Crickets & katydids | katydid OR "bush cricket" OR Tettigonia OR cricket OR Tettigoniidae
+Caelifera | Grasshoppers | grasshopper OR locust OR Acrididae OR Caelifera OR Chorthippus
+Blattodea | Cockroaches & termites | cockroach OR Blattodea OR Periplaneta OR Blattella
+Termitidae | Higher termites | quality: Macrotermes OR Nasutitermes OR Odontotermes OR Reticulitermes OR Termitidae OR Coptotermes
+Mantodea | Mantises | mantis OR Mantodea OR "Mantis religiosa" OR Hymenopus OR Sphodromantis
+Plecoptera | Stoneflies | stonefly OR Plecoptera OR Perla
+Dermaptera | Earwigs | earwig OR Dermaptera OR Forficula
+Hemiptera | True bugs | "Graphosoma" OR "shield bug" OR Hemiptera OR "Pyrrhocoris apterus" | outside
+Auchenorrhyncha | Cicadas & hoppers | cicada OR leafhopper OR planthopper OR froghopper
+Cicadidae | Cicadas | cicada OR Cicadidae OR Magicicada
+Membracoidea | Leafhoppers & treehoppers | leafhopper OR treehopper OR Cicadellidae OR Membracidae OR Cicadella
+Fulgoroidea | Planthoppers | planthopper OR Fulgoridae OR "lantern bug" OR Fulgoroidea OR Pyrops
+Heteroptera | Shield bugs, assassin bugs & kin | "stink bug" OR Pentatomidae OR Reduviidae OR "assassin bug" OR Coreidae OR Heteroptera
+Miridae | Plant bugs | Miridae OR "plant bug" OR mirid OR Lygus
+Pentatomoidea | Shield bugs | "shield bug" OR "stink bug" OR Palomena OR Pentatomidae OR Acanthosoma
+Sternorrhyncha | Aphids & scale insects | aphid OR Aphididae OR whitefly OR "scale insect"
+Aphididae | Aphids | aphid OR Aphididae OR Aphis OR Macrosiphum
+Coccoidea | Scale insects | "scale insect" OR mealybug OR Coccoidea OR cochineal
+Thysanoptera | Thrips | thrips OR Thysanoptera
+Psocodea | Barklice & lice | barklouse OR Psocoptera OR booklouse OR psocid OR louse
+Coleoptera | Beetles | "Cetonia aurata" OR beetle OR Coleoptera OR "rose chafer" | outside
+Staphylinoidea | Rove beetles | "rove beetle" OR Staphylinidae OR Staphylinus OR Ocypus OR Paederus
+Scarabaeoidea | Scarabs & stag beetles | "stag beetle" OR Lucanus OR scarab OR "rhinoceros beetle" OR Scarabaeidae
+Buprestidae | Jewel beetles | quality: Anthaxia OR Chrysochroa OR Buprestis OR Agrilus OR Chalcophora OR Julodis OR Buprestidae OR Sternocera
+Elateroidea | Click beetles, fireflies & soldier beetles | "click beetle" OR Elateridae OR "soldier beetle" OR Cantharis OR Lycidae OR Rhagonycha
+Lampyridae | Fireflies | firefly OR Lampyridae OR "glow worm" OR Lampyris OR fireflies
+Coccinellidae | Ladybugs | ladybird OR ladybug OR Coccinella OR Coccinellidae OR Harmonia
+mrcaott387ott5668 | Weevils, longhorns, leaf beetles & kin | "leaf beetle" OR Chrysomelidae OR "Chrysolina" OR "tortoise beetle" OR Cassida
+mrcaott401ott142444 | Weevils | weevil OR Curculionidae OR Curculio OR Brentidae
+mrcaott9641ott37220 | Longhorn & leaf beetles | "longhorn beetle" OR Cerambycidae OR Rosalia OR Cerambyx OR longicorn
+Caraboidea | Ground beetles | "ground beetle" OR Carabus OR Carabidae
+Cicindelinae | Tiger beetles | "tiger beetle" OR Cicindela OR Cicindelinae
+Dytiscidae | Diving beetles | "diving beetle" OR Dytiscus OR Dytiscidae
+Lepidoptera | Butterflies & moths | "Papilio machaon" OR butterfly OR Lepidoptera OR swallowtail | outside
+mrcaott677ott3236 | Butterflies | butterfly OR Nymphalidae OR Lycaenidae OR Morpho OR "Polyommatus icarus" OR Vanessa
+Papilionidae | Swallowtails | swallowtail OR Papilio OR Papilionidae OR Iphiclides OR Graphium
+Pieridae | Whites & sulphurs | Pieris OR Pieridae OR brimstone OR Colias OR Anthocharis OR Gonepteryx
+Danainae | Milkweed butterflies | monarch OR Danaus OR Danainae OR Idea OR Euploea
+Nymphalinae | Tortoiseshells & admirals | Vanessa OR Aglais OR "peacock butterfly" OR Nymphalis OR Junonia
+Geometridae | Geometer moths | Geometridae OR "geometer moth" OR "emerald moth" OR Geometra OR Opisthograptis
+mrcaott2624ott4617 | Owlet, tiger & tussock moths | Noctuidae OR "owlet moth" OR Erebidae OR Catocala OR "underwing"
+Arctiinae | Tiger moths | "tiger moth" OR Arctia OR Arctiinae OR Arctiidae OR Callimorpha OR Euplagia
+Crambidae | Grass moths | Crambidae OR "grass moth" OR Crambus OR Pyrausta
+Pyralidae | Snout moths | quality: Pyralidae OR Pyralis OR Galleria OR Plodia OR Aglossa OR Synaphe OR Oncocera OR Hypsopygia
+Tortricidae | Leafroller moths | Tortricidae OR tortrix OR leafroller OR Tortrix
+Bombycoidea | Silk moths & hawk moths | "Acherontia" OR Bombyx OR silkmoth OR "Smerinthus ocellatus" OR Laothoe
+Saturniidae | Giant silk moths | Saturniidae OR "emperor moth" OR "atlas moth" OR Attacus OR Saturnia OR Actias
+Sphingidae | Hawk moths | "hawk moth" OR hawkmoth OR Sphingidae OR Macroglossum OR Deilephila OR Hyles
+Notodontidae | Prominent moths | Notodontidae OR "prominent moth" OR Cerura OR Phalera
+Trichoptera | Caddisflies | caddisfly OR Trichoptera OR Limnephilus
+Diptera | Flies | Diptera OR "Sarcophaga" OR "flesh fly" OR "fly" OR Calliphora | outside
+Calyptratae | House flies & blow flies | housefly OR "Musca domestica" OR blowfly OR Lucilia OR "Tachina" OR Tachinidae
+Syrphidae | Hoverflies | hoverfly OR Syrphidae OR Episyrphus OR Eristalis OR Syrphus
+Drosophilinae | Fruit flies | Drosophila OR "fruit fly" OR Drosophilidae
+Asilidae | Robber flies | "robber fly" OR Asilidae OR Asilus OR Laphria
+Tabanidae | Horse flies | horsefly OR "horse fly" OR Tabanus OR Tabanidae OR Chrysops
+Bombyliidae | Bee flies | "bee fly" OR Bombylius OR Bombyliidae
+Stratiomyidae | Soldier flies | "soldier fly" OR Stratiomyidae OR Hermetia OR Stratiomys
+Culicidae | Mosquitoes | mosquito OR Aedes OR Anopheles OR Culex
+Chironomidae | Midges | Chironomidae OR chironomid OR midge OR Chironomus
+Tipuloidea | Crane flies | "crane fly" OR Tipula OR Tipulidae OR cranefly
+Cecidomyiidae | Gall midges | "gall midge" OR Cecidomyiidae
+Empidoidea | Dance flies & long-legged flies | "dance fly" OR Empididae OR Empis OR Dolichopodidae OR "long-legged fly"
+Hymenoptera | Wasps, bees & ants | "Vespa crabro" OR hornet OR Hymenoptera OR "paper wasp" OR Polistes | outside
+mrcaott470ott312081 | Bees, ants & stinging wasps | bumblebee OR Bombus OR "carpenter bee" OR Xylocopa
+Apoidea | Bees | bee OR "Apis mellifera" OR honeybee OR Anthidium OR Osmia OR Halictus
+Formicidae | Ants | ant OR Formicidae OR Formica OR Camponotus OR "weaver ant" OR Oecophylla
+Vespidae | Wasps & hornets | wasp OR Vespula OR Polistes OR Vespidae OR "yellowjacket"
+Ichneumonoidea | Ichneumon wasps | Ichneumonidae OR ichneumon OR "parasitoid wasp" OR Braconidae OR Rhyssa
+Braconidae | Braconid wasps | Braconidae OR braconid OR Cotesia
+Chalcidoidea | Chalcid wasps | chalcid OR Chalcidoidea OR Torymus OR "fairy wasp" OR Chalcididae
+Tenthredinoidea | Sawflies | sawfly OR Tenthredo OR Tenthredinidae OR Rhogogaster
+Chrysididae | Cuckoo wasps | "cuckoo wasp" OR Chrysis OR Chrysididae OR Hedychrum
+Cynipoidea | Gall wasps | "gall wasp" OR Cynipidae OR "oak gall" OR Cynips
+Neuroptera | Lacewings & antlions | lacewing OR Chrysopa OR antlion OR owlfly OR Neuroptera OR Libelloides
+Siphonaptera | Fleas | flea OR Siphonaptera OR Pulex OR Ctenocephalides
+
+# ───────────────────────────── fungi ─────────────────────────────
+Fungi | Fungi | "Amanita muscaria" OR "fly agaric" OR mushroom | outside
+Ascomycota | Sac fungi | Sarcoscypha OR "scarlet elf cup" OR Aleuria OR "orange peel fungus" OR Ascomycota
+Parmeliaceae | Shield & beard lichens | Parmelia OR Parmeliaceae OR Usnea OR Hypogymnia OR Evernia OR Letharia
+Teloschistales | Sunburst lichens | Xanthoria OR Teloschistes OR Caloplaca OR Rusavskia
+Lecanoraceae | Rim lichens | Lecanora OR Lecanoraceae OR Rhizoplaca
+Cladoniaceae | Cup & reindeer lichens | Cladonia OR "reindeer lichen" OR "pixie cup"
+Graphidaceae | Script lichens | Graphis OR "script lichen" OR Graphidaceae
+Peltigerales | Dog & lung lichens | Peltigera OR Lobaria OR Peltigerales OR "Lobaria pulmonaria"
+Pleosporales | Leaf-spot fungi | Alternaria OR Pleospora OR Pleosporales OR Venturia OR "apple scab"
+Helotiales | Small cup fungi | Chlorociboria OR Bisporella OR Helotiales OR Hymenoscyphus OR Sclerotinia OR Monilinia
+Erysiphales | Powdery mildews | "powdery mildew" OR Erysiphe OR Erysiphales OR Podosphaera
+Xylariales | Xylarias | Xylaria OR "dead man's fingers" OR Hypoxylon OR Xylariaceae OR Daldinia
+Pezizales | Morels, truffles & cup fungi | morel OR Morchella OR truffle OR Peziza OR Helvella OR Tuber
+Eurotiales | Blue & green molds | Penicillium OR Aspergillus OR Eurotiales
+Saccharomycetes | Yeasts | any: Saccharomyces OR cerevisiae OR Saccharomycetales
+Basidiomycota | Mushrooms, rusts & smuts | Mycena OR Boletus OR "Boletus edulis" OR Basidiomycota OR porcini
+Agaricomycetes | Mushrooms & bracket fungi | mushroom OR "Coprinus comatus" OR Hygrocybe OR Macrolepiota OR "Trametes versicolor"
+Cortinarius | Webcaps | Cortinarius OR webcap
+Cantharellales | Chanterelles | chanterelle OR Cantharellus OR Craterellus OR Hydnum
+Pucciniales | Rust fungi | quality: Puccinia OR Gymnosporangium OR Phragmidium OR Uromyces OR Pucciniales OR Melampsora OR Cronartium
+Tremellomycetes | Jelly fungi | Tremella OR "jelly fungus" OR "witch's butter"
+Mucorales | Pin molds | any: Mucor OR Rhizopus OR Phycomyces OR Pilobolus OR Spinellus OR Mucorales
+Microsporidia | Microsporidia | microsporidia OR Nosema OR Microsporidium
+Glomeromycota | Mycorrhizal fungi | "arbuscular mycorrhiza" OR Glomus OR Glomeromycota OR mycorrhiza
+
+# ───────────────────────────── plants ─────────────────────────────
+Chloroplastida | Plants | fern OR fiddlehead OR "Fagus sylvatica" OR "beech forest" OR foliage | outside
+Magnoliopsida | Flowering plants | "Nelumbo nucifera" OR lotus OR magnolia OR blossom OR "Prunus"
+mrcaott248ott67236 | Daisies, mints, nightshades & kin | Gentiana OR foxglove OR Digitalis OR Campanula OR "Ipomoea"
+mrcaott2ott557 | Roses, legumes, oaks, cacti & kin | "Rosa canina" OR "dog rose" OR "apple blossom" OR "Malus" OR "Rosa"
+Asterales | Daisies & sunflowers | sunflower OR Helianthus OR daisy OR Asteraceae OR dandelion OR "Bellis perennis"
+Lamiales | Mints, snapdragons & kin | Salvia OR Lavandula OR lavender OR Lamiaceae OR Lamium OR Antirrhinum
+Acanthaceae | Acanthus family | quality: Acanthus OR Thunbergia OR Justicia OR Ruellia OR Barleria OR Crossandra OR Aphelandra OR Acanthaceae
+Rubiaceae | Coffee family | Coffea OR Rubiaceae OR Ixora OR Gardenia OR Galium
+Apocynaceae | Dogbanes & milkweeds | Plumeria OR Apocynaceae OR Asclepias OR Nerium OR Hoya OR frangipani
+Solanaceae | Nightshades | Solanum OR Solanaceae OR tomato OR Datura OR Petunia OR Physalis
+Gentianaceae | Gentians | Gentiana OR gentian OR Gentianaceae OR Gentianella
+mrcaott650ott16734 | Heathers, primroses & kin | Rhododendron OR Erica OR Camellia OR Vaccinium OR Calluna
+Primulaceae | Primroses | Primula OR Primulaceae OR Cyclamen OR Lysimachia
+Apiales | Carrot family & ivies | Apiaceae OR umbel OR Daucus OR Heracleum OR Eryngium OR Hedera
+Dipsacales | Honeysuckles & teasels | Lonicera OR honeysuckle OR Dipsacus OR Scabiosa OR Viburnum
+Fabales | Legumes | Fabaceae OR Lupinus OR lupin OR Lathyrus OR Trifolium OR Wisteria
+Rosales | Roses, figs & nettles | Rosaceae OR "Prunus" OR "cherry blossom" OR Ficus OR Crataegus OR Fragaria
+Fagales | Oaks, beeches & birches | oak OR Quercus OR beech OR Fagus OR birch OR Betula OR acorn
+Myrtales | Myrtles, fuchsias & kin | Fuchsia OR Lagerstroemia OR Lythrum OR Epilobium OR Punica OR Myrtales
+Myrtaceae | Eucalypts & myrtles | quality: Callistemon OR Corymbia OR Metrosideros OR Melaleuca OR Leptospermum OR Syzygium OR Myrtus OR Eucalyptus
+Melastomataceae | Melastomes | Melastomataceae OR Tibouchina OR Melastoma OR Medinilla
+Malvales | Mallows | Hibiscus OR Malva OR Malvaceae OR Alcea OR Adansonia OR Gossypium
+Brassicales | Mustards & cabbages | quality: Cardamine OR Lunaria OR Brassica OR Tropaeolum OR Capparis OR Erysimum OR Brassicaceae
+mrcaott345ott1479 | Spurges, violets & passionflowers | Passiflora OR "passion flower" OR Viola OR Euphorbia OR Salix
+Euphorbia | Spurges | Euphorbia OR spurge OR poinsettia
+Caryophyllales | Cacti, carnations & kin | cactus OR Cactaceae OR Dianthus OR Bougainvillea OR Mesembryanthemum OR Lithops
+Cactaceae | Cacti | cactus OR Cactaceae OR Echinopsis OR Opuntia OR Mammillaria OR Saguaro
+Caryophyllaceae | Pinks & carnations | Dianthus OR Silene OR Caryophyllaceae OR carnation OR Stellaria
+Saxifragales | Stonecrops & saxifrages | Sedum OR Saxifraga OR Sempervivum OR Paeonia OR peony OR Saxifragales
+Crassulaceae | Stonecrops | Sedum OR Sempervivum OR Echeveria OR Crassula OR Kalanchoe OR Aeonium
+Ranunculales | Buttercups & poppies | poppy OR Papaver OR Ranunculus OR Anemone OR Aquilegia OR Pulsatilla
+Proteales | Proteas & lotuses | Protea OR Banksia OR Grevillea OR Proteaceae OR Leucospermum OR Telopea
+Santalales | Mistletoes & sandalwoods | mistletoe OR Viscum OR Santalum OR Loranthaceae OR Loranthus
+Vitales | Grapevines | Vitis OR grape OR grapevine OR Parthenocissus
+mrcaott121ott5390 | Grasses, orchids, lilies & palms | Lilium OR lily OR Tulipa OR tulip OR Fritillaria OR Erythronium
+mrcaott334ott80723 | Orchids | orchid OR Orchidaceae OR Phalaenopsis OR Ophrys OR Paphiopedilum OR Cypripedium
+Pleurothallidinae | Pleurothallid orchids | Masdevallia OR Pleurothallis OR Dracula OR Pleurothallidinae OR Stelis OR Restrepia
+Laeliinae | Cattleya orchids | Cattleya OR Laelia OR Epidendrum OR Encyclia OR Laeliinae
+Bulbophyllum | Bulbophyllum orchids | Bulbophyllum
+mrcaott3355ott25934 | Irises, daffodils & aloes | Narcissus OR daffodil OR Aloe OR Allium OR Hemerocallis OR Agapanthus
+Iridaceae | Irises | Iris OR Crocus OR Gladiolus OR Iridaceae
+Amaryllidaceae | Amaryllis & onions | Amaryllis OR Hippeastrum OR snowdrop OR Galanthus OR Leucojum OR Amaryllidaceae
+Poaceae | Grasses | wheat OR Triticum OR barley OR Hordeum OR bamboo OR Poaceae OR "grass"
+Bromeliaceae | Bromeliads | quality: Tillandsia OR Guzmania OR Aechmea OR Vriesea OR Neoregelia OR Bromelia OR Puya OR Billbergia
+Zingiberales | Gingers & bananas | Heliconia OR Strelitzia OR Musa OR Zingiber OR Canna OR Alpinia
+Arecaceae | Palms | palm OR Arecaceae OR Cocos OR "date palm" OR Phoenix OR coconut
+Alismatales | Arums & water plantains | Arum OR Anthurium OR Zantedeschia OR Alisma OR Sagittaria OR Alismatales
+Araceae | Arums | Araceae OR Anthurium OR Zantedeschia OR Amorphophallus OR Monstera OR Arum
+Pandanales | Screw pines | Pandanus OR Pandanales OR Freycinetia
+Commelinales | Spiderworts | Commelina OR Tradescantia OR Eichhornia OR "water hyacinth" OR Commelinaceae
+Magnoliidae | Magnolias, laurels & peppers | Magnolia OR Liriodendron OR Magnoliaceae OR "tulip tree"
+Nymphaeales | Water lilies | "water lily" OR Nymphaea OR Victoria OR Nymphaeaceae OR Nuphar
+Acrogymnospermae | Conifers, cycads & ginkgo | Pinus OR pine OR conifer OR Picea OR "pine cone" OR Larix
+Pinales | Conifers | Sequoia OR Sequoiadendron OR Abies OR Picea OR Cedrus OR Araucaria OR spruce
+Cycadales | Cycads | cycad OR Cycas OR Encephalartos OR Zamia
+Polypodiopsida | Ferns | fern OR Polypodiopsida OR Dryopteris OR Polypodium OR "tree fern" OR Athyrium
+Lycopodiopsida | Clubmosses | Lycopodium OR clubmoss OR Selaginella OR Huperzia
+Equisetidae | Horsetails | Equisetum OR horsetail
+Bryophyta | Mosses | moss OR Bryophyta OR Polytrichum OR Sphagnum OR sporophyte
+Marchantiophyta | Liverworts | liverwort OR Marchantia OR Marchantiophyta OR Lunularia
+Anthocerotophyta | Hornworts | hornwort OR Anthoceros OR Phaeoceros OR Anthocerotophyta
+Chlorophyta | Green algae | Volvox OR Ulva OR Chlorophyta OR "green algae" OR Pediastrum OR Caulerpa
+Desmidiales | Desmids | Micrasterias OR desmid OR Closterium OR Cosmarium OR Desmidiales
+Charophyceae | Stoneworts | Chara OR stonewort OR Charophyceae OR Nitella
+
+# ───────────────────────────── other eukaryotes ─────────────────────────────
+SAR | Kelps, diatoms, ciliates & forams | "kelp forest" OR Macrocystis OR "giant kelp" | outside
+Stramenopiles | Diatoms, kelps & water molds | Laminaria OR Fucus OR "brown algae" OR Stramenopiles OR Saccharina
+Bacillariophyta | Diatoms | diatom OR diatoms OR Bacillariophyta
+Phaeophyceae | Brown algae | Fucus OR Laminaria OR Sargassum OR Phaeophyceae OR "bull kelp" OR Durvillaea
+Peronosporomycetes | Water molds | Phytophthora OR "downy mildew" OR oomycete OR Saprolegnia OR Peronospora OR Plasmopara
+Alveolata | Ciliates, dinoflagellates & malaria parasites | any: Paramecium OR Stentor OR Tetrahymena OR Ceratium OR Alveolata OR Blepharisma
+Ciliophora | Ciliates | any: Vorticella OR Stylonychia OR Euplotes OR Ciliophora OR Stentor OR Paramecium OR Lacrymaria
+Dinoflagellata | Dinoflagellates | dinoflagellate OR Ceratium OR Noctiluca OR Dinophyceae OR "red tide"
+Apicomplexa | Malaria parasites & kin | Plasmodium OR Toxoplasma OR Apicomplexa OR malaria OR Cryptosporidium
+Rhizaria | Forams & radiolarians | any: Foraminifera OR foraminiferan OR Globigerinida OR Elphidium OR Nummulites OR Baculogypsina
+Foraminifera | Forams | any: Elphidium OR Globigerina OR Nummulites OR Baculogypsina OR Rotaliida OR Foraminifera OR Peneroplis
+Polycystinea | Radiolarians | radiolaria OR radiolarian OR Polycystinea OR Spumellaria
+Rhodophyta | Red algae | "red algae" OR Rhodophyta OR Porphyra OR Corallina OR Gracilaria OR Palmaria
+Excavata | Excavates | Euglena OR Giardia OR Trypanosoma OR Trichomonas
+Euglenozoa | Euglenids & trypanosomes | Euglena OR Trypanosoma OR Leishmania OR Euglenozoa OR Phacus
+Amoebozoa | Amoebas & slime molds | "slime mold" OR "slime mould" OR Physarum OR Stemonitis OR Lycogala OR Fuligo OR Amoeba
+Haptophyta | Coccolithophores | coccolithophore OR Emiliania OR Haptophyta OR coccolith OR Gephyrocapsa
+Choanoflagellida | Choanoflagellates | choanoflagellate OR Choanoflagellata OR Salpingoeca
+Cryptophyceae | Cryptomonads | cryptomonad OR Cryptomonas OR Cryptophyta OR Rhodomonas
+
+# ───────────────────────────── bacteria ─────────────────────────────
+mrcaott50ott1100 | Proteobacteria & kin | Pseudomonas OR Proteobacteria OR "Helicobacter pylori" OR Neisseria
+mrcaott103ott41004 | Gammaproteobacteria | "Vibrio cholerae" OR Legionella OR Yersinia OR Klebsiella OR Gammaproteobacteria
+mrcaott89ott79418 | Alphaproteobacteria | Rhizobium OR "root nodule" OR Rickettsia OR Caulobacter OR Bradyrhizobium
+Salmonella | Salmonella | Salmonella
+Vibrionales | Vibrios | Vibrio OR "Vibrio vulnificus" OR Aliivibrio
+Wolbachia | Wolbachia | Wolbachia
+Actinobacteria | Actinobacteria | Streptomyces OR Actinobacteria OR actinomycete OR Corynebacterium OR Actinomyces
+Mycobacterium | Mycobacteria | Mycobacterium OR tuberculosis
+Cyanobacteria | Cyanobacteria | cyanobacteria OR Anabaena OR Nostoc OR Oscillatoria OR Spirulina OR stromatolite
+mrcaott184ott100016 | Firmicutes & kin | Bacillus OR Clostridium OR Lactobacillus OR "Bacillus subtilis" OR "Clostridium difficile"
+Staphylococcus | Staphylococci | Staphylococcus OR MRSA
+Streptococcus | Streptococci | Streptococcus
+Mollicutes | Mycoplasmas | Mycoplasma OR Mollicutes
+Spirochaetales | Spirochetes | Treponema OR Borrelia OR spirochete OR Leptospira
+Chlamydiae | Chlamydiae | Chlamydia
+Deinococcus-Thermus | Deinococcus & Thermus | Deinococcus OR "Thermus aquaticus"
+
+# ───────────────────────────── archaea ─────────────────────────────
+Halobacteria | Salt-loving archaea | Halobacterium OR haloarchaea OR Haloquadratum OR halophile OR "salt pond"
+Thermoprotei | Heat- & acid-loving archaea | Sulfolobus OR Thermoproteus OR Pyrobaculum OR "hot spring"
+Methanobacteria | Methanogens | methanogen OR Methanobacterium OR Methanosarcina OR Methanobrevibacter
+Thermococci | Thermococci | Thermococcus OR Pyrococcus OR "hydrothermal vent"

@@ -1,0 +1,29 @@
+{
+  "name": "all-living-things",
+  "type": "module",
+  "version": "0.0.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "atlas:find-images": "node --max-old-space-size=8192 scripts/find-images.mjs",
+    "atlas:fetch-images": "node --max-old-space-size=8192 scripts/fetch-images.mjs --long-tail",
+    "atlas:embed": "node --max-old-space-size=8192 scripts/embed-images.mjs",
+    "atlas:build": "node --max-old-space-size=8192 scripts/build-atlas.mjs",
+    "atlas:upload": "node scripts/upload.mjs"
+  },
+  "dependencies": {
+    "@fontsource/spectral": "^5.3.0",
+    "@huggingface/transformers": "^4.3.2",
+    "astro": "^7.3.2",
+    "sharp": "^0.35.0"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "onnxruntime-node": true
+  }
+}

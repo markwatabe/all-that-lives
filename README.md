@@ -1,4 +1,4 @@
-# All Living Things
+# All That Lives
 
 An interactive WebGL map of all `2,385,875` species and subspecies in the Open Tree of Life synthetic tree (`v16.1`): one hexagonal cell per tip laid out along an order-8 Gosper curve so every clade forms a single contiguous territory sized by species count, pictured by Wikimedia Commons photographs across zoom levels and searchable by name or visual traits.
 

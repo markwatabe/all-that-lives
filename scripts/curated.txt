@@ -1,6 +1,6 @@
 # Major groups that get a hand-picked photo on the atlas.
 #
-#   node | label | image search terms | outside or continents (optional)
+#   node | label | image search terms | outside, span, or continents (optional)
 #
 # node   A taxon name as it appears in the Open Tree synthetic tree, "ott<id>"
 #        to disambiguate, or the raw "mrcaott…" label of an unnamed clade (many
@@ -14,8 +14,10 @@
 #        rust fungi, the Tarantula Nebula for tarantulas).
 # outside  Marks the major areas of the map: their names are written in the
 #        water around it, joined to their photos by a line. A whole continent
-#        so marked (Animals, Plants, Fungi) is named but not pictured on the
+#        so marked (Plants, Fungi) is named but not pictured on the
 #        map: the name stands for it, and the photos begin with what is in it.
+# span   Marks a continent whose name is written beneath its land on a spanning
+#        rule above its region's rule (Animals), instead of in the water beside it.
 # continents  Marks a group that is not one landmass but several: every group
 #        listed directly inside it here is a continent of its own, set apart
 #        from the others by water. A group with none listed around it (Bacteria,
@@ -34,7 +36,7 @@ Archaea | Archaea | archaea OR Halobacterium OR haloarchaea OR Sulfolobus
 ott304358 | Complex-celled life | "fluorescent cells" OR "endothelial cells" OR "HeLa cells" OR mitosis | continents
 
 # ───────────────────────────── animals ─────────────────────────────
-Metazoa | Animals | tiger OR lion OR "red fox" OR elephant | outside
+Metazoa | Animals | tiger OR lion OR "red fox" OR elephant | span
 Porifera | Sponges | sponge OR Porifera OR Aplysina
 Cnidaria | Jellyfish, corals & anemones | jellyfish OR Chrysaora OR "Aurelia aurita" OR medusa
 Anthozoa | Corals & sea anemones | "sea anemone" OR anemone OR Actiniaria OR Anthozoa

@@ -1,6 +1,12 @@
 // Loading and decoding of the baked atlas data (see scripts/build-atlas.mjs).
 
+import { eraById, eraDataDir } from './shared/eras.js';
+
 export const BASE = '/tol/';
+/** The moment the map shows, from the address (`?era=66ma`); today's map without one. */
+export const ERA = eraById(typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('era'));
+/** Where that era's map data lives, under BASE. */
+export const DATA = eraDataDir(ERA.id);
 
 export interface Meta {
 	source: string;
@@ -20,6 +26,9 @@ export interface Meta {
 	width: number;
 	height: number;
 	speciesChunk: number;
+	relations?: { symbiosis: number; parasitism: number; diet?: number };
+	/** the moment this map shows (millions of years ago) */
+	era?: { id: string; at: number };
 }
 
 export interface Medallion {
@@ -47,18 +56,21 @@ export interface Medallion {
 	box: [number, number, number, number];
 	/**
 	 * Curated photo: atlas page `a`, slot `i`, plus a large crop when `hero`.
-	 * Long-tail photo: a tile of its own at img/t/<ott id>.webp.
+	 * Long-tail photo: a tile of its own at img/t/<ott id>.webp; or, for a fossil
+	 * on a map of the past, a rendition served by Wikimedia at `u`, of which the
+	 * square [u0, v0, width, height] (in its own 0-1 coordinates) is shown.
 	 */
-	img: { a: number; i: number; hero: boolean } | { t: 1 } | null;
+	img: { a: number; i: number; hero: boolean } | { t: 1; u?: string; c?: [number, number, number, number] } | null;
 	/** total photo count when this entry has secondary photos beyond its cover photo */
 	p?: number;
 	/** one of the major areas, whose name is written on the map in the water beside it */
 	out?: 1;
 	/**
-	 * A region of the map (Bacteria, Archaea, complex-celled life): its name is
-	 * written beneath its land, in a row with the others'.
+	 * Bottom spanning label tier: 1 for a region (Bacteria, Archaea,
+	 * complex-celled life) in the bottom row, 2 for a continent (Animals)
+	 * written on its own rule above its region.
 	 */
-	span?: 1;
+	span?: 1 | 2;
 }
 
 export interface PhotoCredit {

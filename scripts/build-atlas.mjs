@@ -1,6 +1,12 @@
 // Step 4 of the pipeline: turn the tree into everything the page needs.
 //
-//   node --max-old-space-size=8192 scripts/build-atlas.mjs
+//   node --max-old-space-size=8192 scripts/build-atlas.mjs             every era
+//   node --max-old-space-size=8192 scripts/build-atlas.mjs --era=66ma  one of them
+//   node scripts/build-atlas.mjs --era=elsewhere                         then the cross-era search lists
+//
+// The map is baked once for each moment in src/atlas/shared/eras.js: now (the
+// species alive today, into data/) and three in the past (the species alive
+// then, fossils included, into data/era/<id>/). See "Time" in scripts/README.md.
 //
 // Every species becomes one hexagonal cell. Cells are laid out along a Gosper
 // curve in tree order, so every clade - at every depth - is one contiguous
@@ -18,17 +24,28 @@
 //                         territory) and the zoom at which it appears
 //   data/more.json.gz     the same for the several thousand smaller groups
 //   data/credits.json.gz  author and licence of every photo, and which photos each collage is made of
+//   data/ages/N.bin.gz    when each species began and ended, in map order, in chunks
+//   data/clade-ages.bin.gz the age of every named clade, same order as names.txt
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import sharp from 'sharp';
-import { loadTree } from './lib/tree.mjs';
+import { loadLife, treeAt } from './lib/time.mjs';
+import { ERAS, eraDataDir, encodeAge } from '../src/atlas/shared/eras.js';
 import { indexTree, resolveCurated } from './lib/curated.mjs';
+import { buildSpeciesResolver } from './lib/species-resolver.mjs';
 import { ANCHORS, mulberry32, oklch } from './lib/color.mjs';
 import { ARRANGEMENT_VERSION, arrangeContinents } from './lib/continents.mjs';
 import { layoutCells, SQRT3_2 } from '../src/atlas/shared/gosper.js';
 import { CONTEXT_SHARE, MIN_RADIUS, clearFrom, discCap } from '../src/atlas/shared/discs.js';
+import {
+	categoryIndexOf,
+	encodeRelationsBinary,
+	SOURCE_BITS,
+	TYPE_CODE_BY_NAME,
+} from '../src/atlas/shared/relations.js';
 
 // The Gosper curve the cells are laid along: its 7^8 cells leave every
 // continent a wide choice of stretch.
@@ -44,29 +61,85 @@ const OCEAN = 100;
 // Water between the two sections of complex-celled life, in cells: wider than
 // a strait, narrower than the ocean.
 const SOUND = 60;
+// (all three are for today's map; a map of the past, with far fewer species,
+// scales them down with its width, see `water` below)
 // How complex-celled life is set out. Its three great kingdoms make a tight
-// cluster in the east: plants above fungi, the animals to the east of both.
+// cluster in the east: plants above fungi, both strictly west of the animals,
+// and animals oriented so more complex lineages sit on the eastern edge.
 // Everything else, its many small lineages, lies across a sound to the west,
 // so that the map runs from the simplest life in the west to the most complex
-// in the east. Named as in curated.txt; `west` and `above` say which of the
-// others a kingdom lies to the west of, and to the north of.
+// in the east. Named as in curated.txt; `west`, `above`, and `eastwards` say
+// how each kingdom lies.
 const KINGDOMS = {
-	Metazoa: {},
+	Metazoa: { eastwards: true },
 	Fungi: { west: 'Metazoa' },
 	Chloroplastida: { west: 'Metazoa', above: 'Fungi' },
 };
 const SPECIES_CHUNK = 16384;
 const MIN_COLOR_TIPS = 14;
 
+// Which era to bake. Without one, every era is baked in turn, each in a process of its own.
+const eraArg = process.argv.find((a) => a.startsWith('--era='))?.slice(6);
+if (eraArg === 'elsewhere') {
+	// (just the cross-era search lists, after baking one era on its own)
+	writeElsewhere();
+	process.exit(0);
+}
+if (!eraArg || eraArg === 'all') {
+	for (const e of ERAS) {
+		const run = spawnSync(process.execPath, [...process.execArgv, process.argv[1], `--era=${e.id}`], { stdio: 'inherit' });
+		if (run.status !== 0) process.exit(run.status ?? 1);
+	}
+	writeElsewhere();
+	process.exit(0);
+}
+
+/**
+ * For each era, data/…/elsewhere.json.gz: the pictured groups and species of
+ * the other eras that this one lacks, so that searching today's map for the
+ * dodo can say where in time to find it. Each is [label, scientific name, era,
+ * first species, species count, photo]: photo is a URL, "t:<ott id>" for a
+ * long-tail tile, or null.
+ */
+function writeElsewhere() {
+	const root = new URL('../', import.meta.url).pathname;
+	const medalsOf = (e) => {
+		const dir = join(root, 'public/tol', eraDataDir(e.id));
+		const major = JSON.parse(readFileSync(join(dir, 'medallions.json'), 'utf8')).items;
+		const minor = JSON.parse(gunzipSync(readFileSync(join(dir, 'more.json.gz'))).toString('utf8'));
+		return [...major, ...minor];
+	};
+	const all = new Map(ERAS.map((e) => [e.id, medalsOf(e)]));
+	for (const e of ERAS) {
+		const here = new Set(all.get(e.id).map((m) => m.key));
+		const names = new Set(all.get(e.id).map((m) => m.sci).filter(Boolean));
+		const out = [];
+		for (const other of ERAS) {
+			if (other.id === e.id) continue;
+			for (const m of all.get(other.id)) {
+				if (here.has(m.key) || (m.sci && names.has(m.sci)) || (!m.label && !m.sci)) continue;
+				const photo = m.img?.u ?? (m.img?.t && m.key.startsWith('ott') ? `t:${m.key.slice(3)}` : null);
+				out.push([m.label ?? null, m.sci ?? null, other.id, m.s, m.n, photo]);
+			}
+		}
+		writeFileSync(join(root, 'public/tol', eraDataDir(e.id), 'elsewhere.json.gz'), gzipSync(Buffer.from(JSON.stringify(out)), { level: 9 }));
+		console.log(`[${e.id}] elsewhere.json.gz: ${out.length} groups and species found only at other times`);
+	}
+}
+const ERA = ERAS.find((e) => e.id === eraArg);
+if (!ERA) throw new Error(`Unknown era "${eraArg}": expected one of ${ERAS.map((e) => e.id).join(', ')}`);
+/** A map of the past lacks many of today's groups: those are left out rather than being an error. */
+const PAST = ERA.at > 0;
+
 const ROOT = new URL('../', import.meta.url).pathname;
-const OUT = join(ROOT, 'public/tol/data');
+const OUT = join(ROOT, 'public/tol', eraDataDir(ERA.id));
 const IMG_MANIFEST = join(ROOT, 'scripts/images.json');
-const PREVIEW = process.env.TOL_PREVIEW || join(ROOT, 'scripts/.cache/preview.png');
+const PREVIEW = process.env.TOL_PREVIEW || join(ROOT, `scripts/.cache/preview${PAST ? '-' + ERA.id : ''}.png`);
 mkdirSync(join(OUT, 'species'), { recursive: true });
 mkdirSync(join(ROOT, 'scripts/.cache'), { recursive: true });
 
 const t0 = Date.now();
-const log = (msg) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
+const log = (msg) => console.log(`[${ERA.id} ${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
 const gz = (name, data) => {
 	const buf = gzipSync(data, { level: 9 });
 	writeFileSync(join(OUT, name), buf);
@@ -74,11 +147,22 @@ const gz = (name, data) => {
 };
 
 // ───────────────────────── tree ─────────────────────────
-const tree = loadTree();
+// All of life, with the fossils added and every species dated (lib/time.mjs),
+// cut down to what was alive at this era's moment.
+const life = loadLife({ log });
+const { tree, oldOf } = treeAt(life, ERA.at);
 const N = tree.nLeaves;
 const index = indexTree(tree);
-const curated = resolveCurated(tree, index);
-log(`tree: ${tree.n} nodes, ${N} species, ${curated.length} curated groups`);
+const curated = resolveCurated(tree, index, undefined, { optional: PAST });
+// Water scales with the map's width (the square root of its species count),
+// so that a small map of the past reads like a smaller copy of today's.
+const water = PAST ? Math.min(1, Math.max(0.12, Math.sqrt(N / 2.4e6))) : 1;
+const strait = Math.max(4, Math.round(STRAIT * water));
+const sound = Math.max(6, Math.round(SOUND * water));
+const ocean = Math.max(8, Math.round(OCEAN * water));
+log(
+	`tree: ${tree.n} nodes, ${N} species, ${curated.length} curated groups (all of life: ${life.stats.fossils} fossil species added in ${life.stats.groups} groups; ${life.stats.extinctOnMap} of the tree's own species extinct, ${life.stats.undated} extinct species undated; ${life.stats.calibrated} groups dated by hand)`,
+);
 
 // ───────────────────────── continents + layout ─────────────────────────
 // The map is several landmasses. A curated group with no curated group around
@@ -111,7 +195,7 @@ const regions = []; // the outermost groups, west to east
 	const regionAt = (s) => regions.findIndex((g) => tree.start[g.id] <= s && s < tree.start[g.id] + g.tips);
 	const continents = [];
 	const take = (c) => {
-		if (!c.continents) return void continents.push(c);
+		if (!c.continents || (PAST && !inside.get(c).length)) return void continents.push(c);
 		if (!inside.get(c).length) throw new Error(`"${c.spec}" is marked "continents" in curated.txt, but no group is listed inside it`);
 		inside.get(c).forEach(take);
 	};
@@ -121,7 +205,7 @@ const regions = []; // the outermost groups, west to east
 	const edges = [...new Set(regions.flatMap((g) => [tree.start[g.id], tree.start[g.id] + g.tips]))].sort((a, b) => a - b);
 	const islands = (from, to) => {
 		for (const end of [...edges.filter((e) => e > from && e < to), to]) {
-			landmasses.push({ start: from, count: end - from, name: null, spec: null, region: regionAt(from) });
+			landmasses.push({ start: from, count: end - from, name: null, spec: null, spanned: false, region: regionAt(from) });
 			from = end;
 		}
 	};
@@ -129,7 +213,7 @@ const regions = []; // the outermost groups, west to east
 	for (const c of continents) {
 		const s = tree.start[c.id];
 		if (s > at) islands(at, s);
-		landmasses.push({ start: s, count: c.tips, name: c.label, spec: c.spec, region: regionAt(s) });
+		landmasses.push({ start: s, count: c.tips, name: c.label, spec: c.spec, spanned: c.span, region: regionAt(s) });
 		at = s + c.tips;
 	}
 	if (at < N) islands(at, N);
@@ -140,34 +224,37 @@ const regions = []; // the outermost groups, west to east
 	// The kingdoms are the eastern section of their region, each on its side of the others.
 	const place = (spec) => {
 		const k = landmasses.findIndex((l) => l.spec === spec);
-		if (k < 0) throw new Error(`KINGDOMS names "${spec}", which is not one of the map's continents`);
+		if (k < 0 && !PAST) throw new Error(`KINGDOMS names "${spec}", which is not one of the map's continents`);
 		return k;
 	};
 	for (const l of landmasses) l.section = 0;
 	for (const [spec, beside] of Object.entries(KINGDOMS)) {
-		const l = landmasses[place(spec)];
+		const k = place(spec);
+		if (k < 0) continue; // (a kingdom that had no known species yet)
+		const l = landmasses[k];
 		l.section = 1;
-		if (beside.west) l.west = place(beside.west);
-		if (beside.above) l.above = place(beside.above);
+		if (beside.west && place(beside.west) >= 0) l.west = place(beside.west);
+		if (beside.above && place(beside.above) >= 0) l.above = place(beside.above);
+		if (beside.eastwards) l.eastwards = true;
 	}
 }
 // Choosing each continent's stretch of the curve and its place takes a while,
 // and gives the same answer until the continents themselves change: keep it.
 const arrangement = (() => {
-	const file = join(ROOT, 'scripts/.cache/continents.json');
+	const file = join(ROOT, `scripts/.cache/continents${PAST ? '-' + ERA.id : ''}.json`);
 	const asked = JSON.stringify({
 		version: ARRANGEMENT_VERSION,
 		order: CURVE_ORDER,
-		strait: STRAIT,
-		sound: SOUND,
-		ocean: OCEAN,
-		landmasses: landmasses.map((l) => [l.start, l.count, l.region, l.section, l.west ?? -1, l.above ?? -1]),
+		strait,
+		sound,
+		ocean,
+		landmasses: landmasses.map((l) => [l.start, l.count, l.region, l.section, l.west ?? -1, l.above ?? -1, l.spanned ? 1 : 0, l.eastwards ? 1 : 0]),
 	});
 	if (existsSync(file)) {
 		const kept = JSON.parse(readFileSync(file, 'utf8'));
 		if (kept.asked === asked) return kept.arrangement;
 	}
-	const found = arrangeContinents(landmasses, { order: CURVE_ORDER, strait: STRAIT, sound: SOUND, ocean: OCEAN, log });
+	const found = arrangeContinents(landmasses, { order: CURVE_ORDER, strait, sound, ocean, log });
 	writeFileSync(file, JSON.stringify({ asked, arrangement: found }));
 	return found;
 })();
@@ -244,6 +331,7 @@ log('borders computed');
 const anchorByNode = new Map();
 for (const [spec, hcl] of Object.entries(ANCHORS)) {
 	const id = index.find(spec);
+	if (id === undefined && PAST) continue;
 	if (id === undefined) throw new Error(`Colour anchor "${spec}" is not in the tree`);
 	anchorByNode.set(id, hcl);
 }
@@ -258,6 +346,7 @@ const paint = (a, b, rgb) => {
 	}
 };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const round4 = (v) => Math.round(v * 1e4) / 1e4;
 // h/c/l is this node's colour; (ah, ac, al) the anchor it descends from; amp
 // shrinks as we go deeper so small clades differ from their parent only subtly.
 function tint(id, h, c, l, ah, ac, al, amp) {
@@ -451,20 +540,64 @@ const regionIds = new Set(regions.map((g) => g.id));
 const continentSpecs = new Set(landmasses.map((l) => l.spec).filter(Boolean));
 for (const c of curated) {
 	const region = regionIds.has(c.id);
+	const span = region ? 1 : c.span ? 2 : 0;
 	medallionNodes.set(c.id, {
 		key: c.spec,
 		label: c.label,
 		sci: c.name,
 		tier: 1,
-		region,
-		outside: c.outside && !region,
-		named: region || (c.outside && continentSpecs.has(c.spec)),
+		span,
+		outside: c.outside && !span,
+		named: !!span || (c.outside && continentSpecs.has(c.spec)),
 	});
 }
 for (const [key, im] of Object.entries(manifest.images)) {
 	const id = index.find(key);
 	if (id === undefined) continue;
 	if (!medallionNodes.has(id)) medallionNodes.set(id, { key, label: im.label || null, sci: tree.label(id).name, tier: 2 });
+}
+// On a map of the past, fossil groups and species are pictured by the lead
+// image of their Wikipedia article (fetch-fossil-photos.mjs), served from
+// Wikimedia: every group or species whose species are all extinct, unless it
+// would show the same image as the group around it (a genus and its only
+// species often share one article).
+const FOSSIL_PHOTOS = join(ROOT, 'scripts/fossil-photos.json');
+if (PAST && existsSync(FOSSIL_PHOTOS)) {
+	const { photos } = JSON.parse(readFileSync(FOSSIL_PHOTOS, 'utf8'));
+	const allExtinct = new Uint8Array(tree.n).fill(1);
+	for (let id = tree.n - 1; id >= 0; id--) {
+		if (tree.isLeaf(id) && !life.extinct[oldOf[id]]) allExtinct[id] = 0;
+		if (id > 0 && !allExtinct[id]) allExtinct[tree.parent[id]] = 0;
+	}
+	const shows = new Map(); // node -> the image its nearest pictured group (itself included) shows
+	let added = 0;
+	for (const id of tree.order) {
+		const above = id > 0 ? shows.get(tree.parent[id]) : undefined;
+		if (above !== undefined) shows.set(id, above);
+		if (medallionNodes.has(id)) {
+			shows.set(id, medallionNodes.get(id).key);
+			continue;
+		}
+		if (tree.mrca[id] || !allExtinct[id]) continue;
+		const name = tree.label(id).name;
+		const ph = name ? photos[name] : null;
+		const key = `fossil:${name}`;
+		if (!ph || ph.file === above || manifest.images[key]) continue;
+		// the middle square (a little above the middle of a tall image, where a standing creature's head is)
+		const c = ph.w >= ph.h ? [round4((1 - ph.h / ph.w) / 2), 0, round4(ph.h / ph.w), 1] : [0, round4((1 - ph.w / ph.h) * 0.4), 1, round4(ph.w / ph.h)];
+		// (Wikipedia files many under an everyday name: the dodo, the woolly mammoth; not its genus, though)
+		const t = ph.title?.toLowerCase();
+		const label = t && t !== name.toLowerCase() && !name.toLowerCase().startsWith(t + ' ') ? ph.title : null;
+		manifest.images[key] = {
+			label,
+			fossil: { u: ph.thumb, c },
+			credit: { artist: ph.artist, license: ph.license, licenseUrl: ph.licenseUrl, page: ph.page, thumb: ph.thumb },
+		};
+		medallionNodes.set(id, { key, label, sci: name, tier: 2 });
+		shows.set(id, ph.file);
+		added++;
+	}
+	log(`fossil photos: ${added} groups and species pictured from Wikipedia`);
 }
 // Parents before children, so each group knows the discs already placed above it.
 const placing = [...medallionNodes]
@@ -494,11 +627,11 @@ for (const [id, m] of placing) {
 		n,
 		...g,
 		// in the shared thumbnail atlas, or (the long tail) a tile of its own at img/t/<ott id>.webp
-		img: !im ? null : im.atlas === undefined ? { t: 1 } : { a: im.atlas, i: im.slot, hero: !!im.hero },
+		img: !im ? null : im.fossil ? { t: 1, u: im.fossil.u, c: im.fossil.c } : im.atlas === undefined ? { t: 1 } : { a: im.atlas, i: im.slot, hero: !!im.hero },
 		...(photoCount > 1 ? { p: photoCount } : {}),
 		out: m.outside ? 1 : undefined,
-		// a region of the map: its name is written beneath its land
-		span: m.region ? 1 : undefined,
+		// a bottom spanning label: 1 for a region in the bottom row, 2 for a continent above it
+		span: m.span || undefined,
 	});
 }
 medallions.sort((a, b) => b.n - a.n);
@@ -576,6 +709,7 @@ const pushVarint = (v) => {
 	varints.push(v);
 };
 const names = [];
+const cladeAges = [];
 let prevStart = 0;
 let nodeCount = 0;
 for (const id of tree.order) {
@@ -587,6 +721,7 @@ for (const id of tree.order) {
 	prevStart = start[id];
 	// "=" marks a curated group that is not a named taxon (the page needs to tell them apart)
 	names.push(tree.mrca[id] ? '=' + cur.label : tree.label(id).name);
+	cladeAges.push(encodeAge(life.nodeAge[oldOf[id]]));
 	nodeCount++;
 }
 const header = Buffer.alloc(4);
@@ -596,6 +731,7 @@ sizes.push(gz('more.json.gz', Buffer.from(JSON.stringify(minor))));
 sizes.push(gz('credits.json.gz', Buffer.from(JSON.stringify(credits))));
 sizes.push(gz('nodes.bin.gz', Buffer.concat([header, Buffer.from(varints)])));
 sizes.push(gz('names.txt.gz', Buffer.from(names.join('\n'), 'utf8')));
+sizes.push(gz('clade-ages.bin.gz', Buffer.from(new Uint16Array(cladeAges).buffer)));
 
 // ───────────────────────── search index & embeddings ─────────────────────────
 {
@@ -762,6 +898,84 @@ for (let c0 = 0, chunk = 0; c0 < N; c0 += SPECIES_CHUNK, chunk++) {
 }
 sizes.push(`species/* ${(speciesBytes / 1048576).toFixed(1)} MB in ${Math.ceil(N / SPECIES_CHUNK)} chunks`);
 
+// ───────────────────────── when each species lived ─────────────────────────
+// In the same chunks as the names: the beginning and end of each species (log
+// scale, see encodeAge in src/atlas/shared/eras.js; an end of 0 is a species
+// still alive) as two runs of uint16, then a byte saying what they rest on.
+rmSync(join(OUT, 'ages'), { recursive: true, force: true });
+mkdirSync(join(OUT, 'ages'), { recursive: true });
+let agesBytes = 0;
+for (let c0 = 0, chunk = 0; c0 < N; c0 += SPECIES_CHUNK, chunk++) {
+	const count = Math.min(N, c0 + SPECIES_CHUNK) - c0;
+	const out = Buffer.alloc(count * 5);
+	const starts = new Uint16Array(out.buffer, out.byteOffset, count);
+	const ends = new Uint16Array(out.buffer, out.byteOffset + count * 2, count);
+	for (let k = 0; k < count; k++) {
+		const i = oldOf[leafAt[c0 + k]];
+		starts[k] = encodeAge(life.start[i]);
+		ends[k] = life.extinct[i] ? Math.max(1, encodeAge(life.end[i])) : 0;
+		out[count * 4 + k] = life.kind[i];
+	}
+	const buf = gzipSync(out, { level: 9 });
+	writeFileSync(join(OUT, 'ages', `${chunk}.bin.gz`), buf);
+	agesBytes += buf.length;
+}
+sizes.push(`ages/* ${(agesBytes / 1048576).toFixed(1)} MB`);
+
+// ───────────────────────── species relationships ─────────────────────────
+let relationsMeta = undefined;
+const relationsPath = join(ROOT, 'scripts/relations.json.gz');
+if (existsSync(relationsPath)) {
+	const relJson = JSON.parse(gunzipSync(readFileSync(relationsPath)).toString('utf8'));
+	const speciesRes = buildSpeciesResolver(tree);
+	const dedup = new Map();
+	for (const rec of relJson.records || []) {
+		const typeCode = TYPE_CODE_BY_NAME[rec.type];
+		if (typeCode === undefined) continue;
+		const a = speciesRes.byOtt.get(rec.sourceOtt) || speciesRes.resolve(rec.sourceName);
+		const b = speciesRes.byOtt.get(rec.targetOtt) || speciesRes.resolve(rec.targetName);
+		if (!a || !b || a.rank === b.rank) continue;
+		let srcRank = a.rank;
+		let dstRank = b.rank;
+		if (!rec.directed && srcRank > dstRank) {
+			srcRank = b.rank;
+			dstRank = a.rank;
+		}
+		const r0 = Math.min(srcRank, dstRank);
+		const r1 = Math.max(srcRank, dstRank);
+		const catKey = `${categoryIndexOf(typeCode)}:${r0}:${r1}`;
+		let mask = 0;
+		for (const s of rec.sources || []) mask |= SOURCE_BITS[s] || 0;
+		const weight = Math.min(255, Math.max(1, Number(rec.evidenceCount) || 1));
+		const prev = dedup.get(catKey);
+		if (!prev) {
+			dedup.set(catKey, {
+				sourceRank: srcRank,
+				targetRank: dstRank,
+				typeCode,
+				directed: !!rec.directed,
+				sourcesMask: mask,
+				weight,
+			});
+		} else {
+			prev.sourcesMask |= mask;
+			prev.weight = Math.min(255, prev.weight + weight);
+		}
+	}
+	const edges = [...dedup.values()];
+	edges.sort(
+		(x, y) =>
+			categoryIndexOf(x.typeCode) - categoryIndexOf(y.typeCode) ||
+			x.sourceRank - y.sourceRank ||
+			x.targetRank - y.targetRank,
+	);
+	const counts = [0, 0, 0];
+	for (const e of edges) counts[categoryIndexOf(e.typeCode)]++;
+	sizes.push(gz('relations.bin.gz', encodeRelationsBinary(edges)));
+	relationsMeta = { symbiosis: counts[0], parasitism: counts[1], diet: counts[2] };
+	log(`relations: ${counts[0]} symbiosis, ${counts[1]} parasitism, ${counts[2]} diet edges baked`);
+}
+
 // ───────────────────────── textures + meta ─────────────────────────
 // Stored per species in curve order rather than as images: neighbours along
 // the curve are relatives, so this compresses several times better, and the
@@ -778,13 +992,17 @@ sizes.push(gz('borders.bin.gz', borderLin));
 writeFileSync(
 	join(OUT, 'meta.json'),
 	JSON.stringify({
-		source: 'Open Tree of Life synthetic tree v16.1',
+		source: PAST
+			? 'Open Tree of Life synthetic tree v16.1, with fossil species from the Paleobiology Database'
+			: 'Open Tree of Life synthetic tree v16.1',
+		era: { id: ERA.id, at: ERA.at },
 		species: N,
 		clades: nodeCount,
 		layout: { order: CURVE_ORDER, landmasses: arrangement },
 		width: W,
 		height: H,
 		speciesChunk: SPECIES_CHUNK,
+		...(relationsMeta ? { relations: relationsMeta } : {}),
 	}),
 );
 log('wrote ' + sizes.join(', '));

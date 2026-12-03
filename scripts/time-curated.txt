@@ -1,0 +1,55 @@
+# Hand-kept dates for particular species. These win over everything gathered
+# into time.json.gz (fetch-time.mjs): famous extinctions whose sources disagree
+# or say too little, and species that began recently, mostly with farming.
+#
+#   species (as named on the map) | extinct <when> | note
+#   species | began <when> | note
+#   species | lived <when> to <when> | note
+#
+# <when> is a year ("1662", "2000 BCE") or a time ago ("40,000 years ago",
+# "66 million years ago"). A species the map divides into subspecies gives its
+# dates to all of them; name the subspecies instead where only some are meant
+# (maize, but not its wild relatives the teosintes). A name the map lacks is
+# reported and skipped.
+
+# ── extinctions in recorded history
+Raphus cucullatus | extinct 1662 | dodo: the last confirmed sighting, Mauritius
+Hydrodamalis gigas | extinct 1768 | Steller's sea cow: hunted out 27 years after Europeans found it
+Pinguinus impennis | extinct 1844 | great auk: the last pair, killed on Eldey, Iceland
+Ectopistes migratorius | extinct 1914 | passenger pigeon: Martha, Cincinnati Zoo
+Thylacinus cynocephalus | extinct 1936 | thylacine: the last known, Hobart Zoo
+Conuropsis carolinensis | extinct 1918 | Carolina parakeet
+Camptorhynchus labradorius | extinct 1878 | Labrador duck
+Bos primigenius | extinct 1627 | aurochs: the last cow, Jaktorów forest, Poland
+Neomonachus tropicalis | extinct 1952 | Caribbean monk seal: the last confirmed sighting
+Zalophus japonicus | extinct 1974 | Japanese sea lion: the last confirmed record
+Dinornis robustus | extinct 1445 | South Island giant moa, within two centuries of people reaching New Zealand
+Melanoplus spretus | extinct 1902 | Rocky Mountain locust: the last living specimen
+Glaucopsyche xerces | extinct 1943 | Xerces blue butterfly
+Incilius periglenes | extinct 1989 | golden toad: last seen
+Chelonoidis abingdonii | extinct 2012 | Pinta Island tortoise: Lonesome George
+
+# ── extinctions before history
+Mammuthus primigenius | extinct 4,000 years ago | woolly mammoth: the last, on Wrangel Island
+Coelodonta antiquitatis | extinct 14,000 years ago | woolly rhinoceros
+Megaloceros giganteus | extinct 7,700 years ago | Irish elk: the last, in western Siberia
+Smilodon fatalis | extinct 10,000 years ago | sabre-toothed cat
+Megatherium americanum | extinct 12,000 years ago | giant ground sloth
+Ursus spelaeus | extinct 24,000 years ago | cave bear
+Diprotodon optatum | extinct 44,000 years ago | the largest marsupial
+Homo sapiens neanderthalensis | lived 430,000 years ago to 40,000 years ago | Neanderthals
+Homo floresiensis | lived 700,000 years ago to 50,000 years ago | the hobbits of Flores
+
+# ── recent beginnings
+Homo sapiens sapiens | began 300,000 years ago | our own species: the oldest fossils, Jebel Irhoud, Morocco
+Bos taurus | began 10,500 years ago | cattle, domesticated from the aurochs
+Bos indicus | began 8,000 years ago | zebu
+Bubalus bubalis | began 5,000 years ago | water buffalo
+Felis catus | began 10,000 years ago | cat, from the African wildcat
+Canis lupus familiaris | began 15,000 years ago | dog, from the grey wolf
+Sus scrofa domesticus | began 10,500 years ago | pig, from the wild boar
+Equus caballus | began 5,500 years ago | horse: domesticated on the steppe
+Zea mays subsp. mays | began 9,000 years ago | maize, from teosinte
+Triticum aestivum | began 9,000 years ago | bread wheat: a hybrid that arose in early farmers' fields
+Brassica napus | began 7,500 years ago | rapeseed: a hybrid of cabbage and turnip
+Malus domestica | began 4,000 years ago | apple, from Malus sieversii

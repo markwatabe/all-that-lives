@@ -1,0 +1,68 @@
+# Hand-curated iconic symbiotic and parasitic species relationships.
+# Format: sourceSpec | targetSpec | type | note
+#
+# Direction convention (matching src/atlas/shared/relations.js):
+#   - For directed types (endosymbiosis, mycorrhiza, lichen, epibiosis, and all
+#     parasitism types), source is ALWAYS the symbiont/fungus/epiphyte/parasite/pathogen
+#     and target is ALWAYS the host (or photobiont for lichen).
+#   - For undirected types (mutualism, commensalism), endpoints are symmetric and
+#     canonicalized by OTT id during harvest.
+
+# ── Endosymbiosis (bacteria, dinoflagellates, algae in hosts) ──
+Aliivibrio fischeri | Euprymna scolopes | endosymbiosis | Bioluminescent Vibrio bacteria housed in the Hawaiian bobtail squid's light organ
+Buchnera aphidicola | Acyrthosiphon pisum | endosymbiosis | Obligate nutritional bacterial endosymbiont inside pea aphid bacteriocytes
+Wigglesworthia glossinidia | Glossina morsitans | endosymbiosis | Obligate bacterial endosymbiont supplying B vitamins to the tsetse fly
+Wolbachia pipientis | Brugia malayi | endosymbiosis | Essential intracellular bacterial endosymbiont of the lymphatic filarial worm
+Rhizobium leguminosarum | Vicia faba | endosymbiosis | Nitrogen-fixing rhizobia forming root nodules on broad bean
+Bradyrhizobium japonicum | Glycine max | endosymbiosis | Nitrogen-fixing root-nodule symbiont of soybean
+Sinorhizobium meliloti | Medicago truncatula | endosymbiosis | Nitrogen-fixing root-nodule bacterium of barrel medic
+Frankia alni | Alnus glutinosa | endosymbiosis | Nitrogen-fixing actinomycete forming root nodules on black alder
+Trichormus azollae | Azolla filiculoides | endosymbiosis | Nitrogen-fixing cyanobacterium living permanently inside Azolla water fern leaf cavities
+Cladocopium goreaui | Acropora millepora | endosymbiosis | Photosynthetic dinoflagellate (zooxanthella) powering reef-building coral
+Symbiodinium microadriaticum | Stylophora pistillata | endosymbiosis | Dinoflagellate photosymbiont inside hood coral gastrodermal cells
+Oophila amblystomatis | Ambystoma maculatum | endosymbiosis | Intracellular green alga colonizing spotted salamander embryos
+Chlorella vulgaris | Hydra viridissima | endosymbiosis | Photosynthetic green alga living inside green hydra endodermal cells
+Tetraselmis convolutae | Symsagittifera roscoffensis | endosymbiosis | Photosynthetic green alga providing all nutrition to the mint-sauce flatworm
+
+# ── Lichen symbioses (fungal mycobiont -> algal/cyanobacterial photobiont) ──
+Xanthoria parietina | Trebouxia arboricola | lichen | Common sunburst lichen pairing an ascomycete fungus with a green alga
+Cladonia rangiferina | Asterochloris erici | lichen | Reindeer lichen mycobiont partnered with green alga Asterochloris
+Peltigera canina | Nostoc punctiforme | lichen | Dog lichen pairing a fungus with nitrogen-fixing Nostoc cyanobacteria
+
+# ── Mycorrhizae (mycorrhizal fungus -> host plant) ──
+Amanita muscaria | Betula pendula | mycorrhiza | Ectomycorrhizal basidiomycete trading soil minerals for birch sugars
+Tuber melanosporum | Quercus ilex | mycorrhiza | Black Périgord truffle forming ectomycorrhizae on holm oak roots
+Cantharellus cibarius | Fagus sylvatica | mycorrhiza | Golden chanterelle ectomycorrhizal on European beech roots
+Rhizophagus intraradices | Trifolium repens | mycorrhiza | Arbuscular mycorrhizal fungus colonizing white clover roots
+
+# ── Mutualisms (macro-scale & ecological partnerships) ──
+Leucoagaricus gongylophorus | Atta cephalotes | mutualism | Domesticated cultivar fungus tended and eaten by leafcutter ants
+Termitomyces schimperi | Macrotermes michaelseni | mutualism | Termite-cultivated fungus grown on mound combs
+Amphiprion ocellaris | Heteractis magnifica | mutualism | Ocellaris clownfish sheltered by the magnificent sea anemone's stinging tentacles
+Amphiprion percula | Stichodactyla gigantea | mutualism | Orange clownfish sheltering in the giant carpet anemone
+Alpheus bellulus | Cryptocentrus cinctus | mutualism | Tiger pistol shrimp digging a shared burrow while the yellow watchman goby stands guard
+Labroides dimidiatus | Epinephelus merra | mutualism | Bluestreak cleaner wrasse removing ectoparasites at reef cleaning stations
+Buphagus erythrorhynchus | Syncerus caffer | mutualism | Red-billed oxpecker gleaning ticks from African buffalo
+Blastophaga psenes | Ficus carica | mutualism | Obligate fig wasp pollinating common fig syconia where its larvae develop
+Tegeticula yuccasella | Yucca filamentosa | mutualism | Yucca moth actively pollinating yucca flowers while laying eggs inside the ovary
+Pseudomyrmex ferrugineus | Vachellia cornigera | mutualism | Acacia ants defending bullhorn acacia thorns in exchange for Beltian bodies and nectar
+Pagurus bernhardus | Adamsia palliata | mutualism | Cloak anemone riding on a hermit crab shell, camouflaging and defending its host
+
+# ── Commensalism ──
+Remora remora | Carcharhinus limbatus | commensalism | Sharksucker hitchhiking on blacktip sharks via a modified dorsal suction disc
+
+# ── Parasitism & Pathogens (parasite/pathogen -> host) ──
+Plasmodium falciparum | Homo sapiens | endoparasitism | Apicomplexan malaria parasite infecting human liver and red blood cells
+Toxoplasma gondii | Felis catus | endoparasitism | Apicomplexan parasite completing sexual reproduction in domestic cats
+Schistosoma mansoni | Biomphalaria glabrata | endoparasitism | Blood fluke using freshwater snails as obligate intermediate hosts
+Trypanosoma brucei | Glossina palpalis | endoparasitism | Kinetoplastid sleeping-sickness parasite vectored by tsetse flies
+Varroa destructor | Apis mellifera | ectoparasitism | Parasitic mite feeding on honeybee fat body and transmitting viruses
+Sacculina carcini | Carcinus maenas | parasitism | Parasitic barnacle infiltrating and feminizing the European green crab
+Cymothoa exigua | Lutjanus guttatus | ectoparasitism | Tongue-eating isopod replacing the spotted rose snapper's tongue
+Ophiocordyceps unilateralis | Camponotus leonardi | parasitoidism | Entomopathogenic fungus manipulating carpenter ant climbing before fruiting
+Petromyzon marinus | Salvelinus namaycush | ectoparasitism | Sea lamprey rasping blood and tissue from lake trout
+Rafflesia arnoldii | Tetrastigma leucostaphylum | phytoparasitism | Endophytic holoparasitic giant corpse flower living inside Tetrastigma vines
+Viscum album | Malus domestica | phytoparasitism | European mistletoe hemiparasite tapping apple tree xylem
+Cuscuta europaea | Urtica dioica | phytoparasitism | Dodder vine coiling around stinging nettle and tapping phloem via haustoria
+Puccinia graminis | Triticum aestivum | pathogen | Stem rust basidiomycete fungus infecting wheat
+Phytophthora infestans | Solanum tuberosum | pathogen | Oomycete late-blight pathogen of potato

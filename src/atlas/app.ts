@@ -1,4 +1,4 @@
-// All Living Things: a WebGL map of every species in the Open Tree of Life.
+// All That Lives: a WebGL map of every species in the Open Tree of Life.
 //
 // Each species is one hexagonal cell; cells follow a space-filling curve in
 // tree order, so every clade is a contiguous territory. The largest divisions
@@ -10,7 +10,9 @@ import { Camera, type Box, type View } from './camera';
 import {
 	BASE,
 	cladeAt,
+	DATA,
 	decodeClades,
+	ERA,
 	fetchBytes,
 	fetchJson,
 	fetchText,
@@ -21,9 +23,13 @@ import {
 	type Meta,
 } from './data';
 import { edgeDip, edgeStyles, edgeWaves, MAX_LEVEL, PROFILE_SIZE, shadowReach, webProfile, type EdgeStyle } from './edge';
+import { LAYERS, layersParam, readLayers, type LayerId } from './layers';
+import { loadRelations, type RelationsStore, type SelectionPartner } from './relations';
 import { AtlasSearch, type SearchResult } from './search';
-import { COPY_FS, LINK_FS, LINK_VS, MAP_FS, MEDAL_FS, MEDAL_VS, QUAD_VS } from './shaders';
+import { COPY_FS, HEX_PIN_FS, HEX_PIN_VS, LINK_FS, LINK_VS, MAP_FS, MEDAL_FS, MEDAL_VS, QUAD_VS, REL_FS, REL_VS, SEL_REL_FS, SEL_REL_VS } from './shaders';
 import { discCap } from './shared/discs.js';
+import { decodeAge, ERAS } from './shared/eras.js';
+import { cladeTimeText, decodeAges, speciesTime, speciesTimeText, type SpeciesTime } from './time';
 import { layoutCells, SQRT3_2 } from './shared/gosper.js';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -219,10 +225,10 @@ type Slot = Tex | 'loading' | 'failed';
 interface Callout {
 	md: Medal;
 	el: HTMLButtonElement;
-	/** nested inside another named area: set smaller */
-	sub: boolean;
-	/** a region: named beneath its land, on a rule that spans it */
-	span: boolean;
+	/** heading rank by nesting among named areas: 1 = region, 2 = continent, 3 = clade, 4 = sub-clade */
+	level: number;
+	/** bottom spanning label tier: 0 = none, 1 = region row, 2 = continent row above its region */
+	span: number;
 	/** a continent that is named and not pictured: its line runs to its coast */
 	land: boolean;
 	/** size of the name, in CSS pixels */
@@ -273,7 +279,9 @@ export async function startAtlas(root: HTMLElement) {
 	// Photos come from a storage bucket (the page says which); the map data comes with the site.
 	const IMG = (root.dataset.photos || `${BASE}img/`).replace(/\/*$/, '/');
 	/** Where a long-tail group's own photo tile lives (its key is "ott<id>"). */
-	const tileUrl = (key: string) => `${IMG}t/${key.slice(3)}.webp`;
+	/** Photos served from elsewhere (a fossil's, from Wikimedia), by key, with the square of each to show. */
+	const tileSrc = new Map<string, { u: string; c: [number, number, number, number] }>();
+	const tileUrl = (key: string) => tileSrc.get(key)?.u ?? `${IMG}t/${key.slice(3)}.webp`;
 
 	const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 	if (!gl) {
@@ -411,10 +419,10 @@ export async function startAtlas(root: HTMLElement) {
 
 	// ── data
 	const [meta, medalData, colorLin, borderLin] = await Promise.all([
-		fetchJson<Meta>('data/meta.json'),
-		fetchJson<{ atlas: { cell: number; gutter: number; pageSize: number } | null; items: Medallion[] }>('data/medallions.json'),
-		fetchBytes('data/colors.bin.gz'),
-		fetchBytes('data/borders.bin.gz'),
+		fetchJson<Meta>(`${DATA}meta.json`),
+		fetchJson<{ atlas: { cell: number; gutter: number; pageSize: number } | null; items: Medallion[] }>(`${DATA}medallions.json`),
+		fetchBytes(`${DATA}colors.bin.gz`),
+		fetchBytes(`${DATA}borders.bin.gz`),
 	]);
 	const W = meta.width;
 	const H = meta.height;
@@ -436,12 +444,18 @@ export async function startAtlas(root: HTMLElement) {
 	// ── textures
 	const quadProg = link(gl, QUAD_VS, MAP_FS);
 	const medalProg = link(gl, MEDAL_VS, MEDAL_FS);
-	const mapU = uniforms(gl, quadProg, ['uRes', 'uCenter', 'uZoom', 'uGrid', 'uColor', 'uBorder', 'uIdx', 'uHover', 'uHoverAmt', 'uSelect', 'uPx']);
+	const mapU = uniforms(gl, quadProg, ['uRes', 'uCenter', 'uZoom', 'uGrid', 'uColor', 'uBorder', 'uIdx', 'uHover', 'uHoverAmt', 'uSelect', 'uPx', 'uLayerDim']);
 	const linkProg = link(gl, LINK_VS, LINK_FS);
-	const medalU = uniforms(gl, medalProg, ['uRes', 'uTex', 'uProfile', 'uWeb', 'uPx']);
+	const medalU = uniforms(gl, medalProg, ['uRes', 'uTex', 'uProfile', 'uWeb', 'uPx', 'uRimTint']);
 	const copyProg = link(gl, QUAD_VS, COPY_FS);
 	const linkU = uniforms(gl, linkProg, ['uRes', 'uPx', 'uFlow', 'uMotion']);
 	const copyU = uniforms(gl, copyProg, ['uMap']);
+	const relProg = link(gl, REL_VS, REL_FS);
+	const relU = uniforms(gl, relProg, ['uRes', 'uCenter', 'uZoom', 'uPx', 'uAlpha', 'uFlow', 'uMotion', 'uPass', 'uHoverRange', 'uSelectRange', 'uAnyFocus']);
+	const pinProg = link(gl, HEX_PIN_VS, HEX_PIN_FS);
+	const pinU = uniforms(gl, pinProg, ['uRes', 'uCenter', 'uZoom', 'uPx', 'uMinRad', 'uAlpha', 'uBeacon']);
+	const selRelProg = link(gl, SEL_REL_VS, SEL_REL_FS);
+	const selRelU = uniforms(gl, selRelProg, ['uRes', 'uCenter', 'uZoom', 'uPx', 'uAlpha', 'uFlow', 'uMotion']);
 
 	const colorTex = gl.createTexture()!;
 	gl.bindTexture(gl.TEXTURE_2D, colorTex);
@@ -533,6 +547,72 @@ export async function startAtlas(root: HTMLElement) {
 	gl.bindVertexArray(null);
 	let linkData = new Float32Array(LINK * 256);
 
+	// relationship arcs (16-segment quadratic Bezier ribbons) + hex pins
+	const RIBBON_SEGS = 16;
+	const RIBBON_VERTS = (RIBBON_SEGS + 1) * 2;
+	const ribbonGeom = new Float32Array(RIBBON_VERTS * 2);
+	for (let s = 0; s <= RIBBON_SEGS; s++) {
+		const t = s / RIBBON_SEGS;
+		ribbonGeom[s * 4] = t;
+		ribbonGeom[s * 4 + 1] = -1;
+		ribbonGeom[s * 4 + 2] = t;
+		ribbonGeom[s * 4 + 3] = 1;
+	}
+	const relVao = gl.createVertexArray()!;
+	gl.bindVertexArray(relVao);
+	const ribbonBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuf);
+	gl.bufferData(gl.ARRAY_BUFFER, ribbonGeom, gl.STATIC_DRAW);
+	const aRibbon = gl.getAttribLocation(relProg, 'aRibbon');
+	gl.enableVertexAttribArray(aRibbon);
+	gl.vertexAttribPointer(aRibbon, 2, gl.FLOAT, false, 0, 0);
+	const relInstBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, relInstBuf);
+	for (const [name, offset] of [['aEnds', 0], ['aMeta', 16]] as const) {
+		const loc = gl.getAttribLocation(relProg, name);
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 32, offset);
+		gl.vertexAttribDivisor(loc, 1);
+	}
+
+	const setupPinVao = (buf: WebGLBuffer) => {
+		const vao = gl.createVertexArray()!;
+		gl.bindVertexArray(vao);
+		gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+		const locCorner = gl.getAttribLocation(pinProg, 'aCorner');
+		gl.enableVertexAttribArray(locCorner);
+		gl.vertexAttribPointer(locCorner, 2, gl.FLOAT, false, 0, 0);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+		const locPin = gl.getAttribLocation(pinProg, 'aPin');
+		gl.enableVertexAttribArray(locPin);
+		gl.vertexAttribPointer(locPin, 4, gl.FLOAT, false, 16, 0);
+		gl.vertexAttribDivisor(locPin, 1);
+		return vao;
+	};
+	const pinInstBuf = gl.createBuffer()!;
+	const focusPinBuf = gl.createBuffer()!;
+	const ambientPinVao = setupPinVao(pinInstBuf);
+	const focusPinVao = setupPinVao(focusPinBuf);
+
+	// the selection's own relationships: the same ribbon, its own instances and beacons
+	const selRelVao = gl.createVertexArray()!;
+	gl.bindVertexArray(selRelVao);
+	gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuf);
+	const aSelRibbon = gl.getAttribLocation(selRelProg, 'aRibbon');
+	gl.enableVertexAttribArray(aSelRibbon);
+	gl.vertexAttribPointer(aSelRibbon, 2, gl.FLOAT, false, 0, 0);
+	const selRelInstBuf = gl.createBuffer()!;
+	gl.bindBuffer(gl.ARRAY_BUFFER, selRelInstBuf);
+	for (const [name, offset] of [['aEnds', 0], ['aMeta', 16]] as const) {
+		const loc = gl.getAttribLocation(selRelProg, name);
+		gl.enableVertexAttribArray(loc);
+		gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 32, offset);
+		gl.vertexAttribDivisor(loc, 1);
+	}
+	const selPinBuf = gl.createBuffer()!;
+	const selPinVao = setupPinVao(selPinBuf);
+	gl.bindVertexArray(null);
+
 	// ── camera
 	const cam = new Camera();
 	cam.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -541,12 +621,13 @@ export async function startAtlas(root: HTMLElement) {
 	const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
 	const narrow = () => cam.vw < 640;
 	/** Room the on-screen chrome needs: top, right, bottom, left. */
-	const inset = (): [number, number, number, number] => [narrow() ? 56 : 24, 12, narrow() ? 64 : 24, 12];
+	const inset = (): [number, number, number, number] => [narrow() ? 56 : 24, 12, narrow() ? 64 : 72, 12];
 	/** The same, leaving room for the panel that describes an opened group. */
 	const insetWithCard = (): [number, number, number, number] =>
-		narrow() ? [56, 12, 132, 12] : cam.vw < 900 ? inset() : [24, 12, 24, 276];
-	/** Room kept under the map at the opening view, where the name of a region with no photo of its own is written (see the names in the margin). */
-	const UNDER = medalData.items.some((m) => m.span && m.label) ? 26 : 0;
+		narrow() ? [56, 12, 132, 12] : cam.vw < 900 ? inset() : [24, 12, 72, 276];
+	/** Room kept under the map at the opening view, where bottom spanning labels sit in stacked tiers. */
+	const spanTiers = Math.max(0, ...medalData.items.map((m) => (m.label && m.span) || 0));
+	const UNDER = spanTiers ? 6 + 23 * spanTiers : 0;
 	const homeView = () => {
 		const [top, right, bottom, left] = inset();
 		return cam.fit(worldBox, 0.04, [top, right, bottom + UNDER, left]);
@@ -559,6 +640,7 @@ export async function startAtlas(root: HTMLElement) {
 	/** Rows of web-style outlines given out so far (row 0 is kept flat, for photos with no lines). */
 	let rows = 1;
 	const toMedal = (m: Medallion): Medal => {
+		if (m.img && 't' in m.img && m.img.u) tileSrc.set(m.key, { u: m.img.u, c: m.img.c ?? [0, 0, 1, 1] });
 		const c = Math.min(W - 1, Math.round(m.x));
 		const r = Math.min(H - 1, Math.round(m.y / SQRT3_2));
 		const o = (r * W + c) * 4;
@@ -628,7 +710,7 @@ export async function startAtlas(root: HTMLElement) {
 	nest();
 
 	// The smaller groups (a few thousand) follow once the map is up.
-	const moreLoaded = fetchText('data/more.json.gz')
+	const moreLoaded = fetchText(`${DATA}more.json.gz`)
 		.then((text) => {
 			for (const m of JSON.parse(text) as Medallion[]) {
 				const key = `${m.s}:${m.n}`;
@@ -652,7 +734,7 @@ export async function startAtlas(root: HTMLElement) {
 	let unnamed: Uint8Array | null = null;
 	const speciesChunks = new Map<number, string[] | Promise<void>>();
 
-	Promise.all([fetchBytes('data/nodes.bin.gz'), fetchText('data/names.txt.gz')])
+	const cladesReady = Promise.all([fetchBytes(`${DATA}nodes.bin.gz`), fetchText(`${DATA}names.txt.gz`)])
 		.then(([bytes, text]) => {
 			const c = decodeClades(bytes, text);
 			// Curated groups that are not named taxa are stored as "=Label".
@@ -666,6 +748,43 @@ export async function startAtlas(root: HTMLElement) {
 			clades = c;
 		})
 		.catch((err) => console.warn('Clade names unavailable', err));
+
+	// When each group arose (one uint16 per named clade, as names.txt), and when
+	// each species began and ended (in chunks, like the names).
+	let cladeAges: Uint16Array | null = null;
+	const cladeAgesReady = fetchBytes(`${DATA}clade-ages.bin.gz`)
+		.then((bytes) => {
+			cladeAges = new Uint16Array(bytes.slice().buffer);
+		})
+		.catch(() => {});
+	const ageChunks = new Map<number, ReturnType<typeof decodeAges> | Promise<ReturnType<typeof decodeAges> | null>>();
+	/** When the species at `rank` lived, once its chunk has arrived. */
+	async function speciesTimeLoaded(rank: number): Promise<SpeciesTime | null> {
+		const chunk = Math.floor(rank / meta.speciesChunk);
+		let got = ageChunks.get(chunk);
+		if (!got) {
+			got = fetchBytes(`${DATA}ages/${chunk}.bin.gz`)
+				.then((bytes) => {
+					const dec = decodeAges(bytes);
+					ageChunks.set(chunk, dec);
+					return dec;
+				})
+				.catch(() => {
+					ageChunks.delete(chunk);
+					return null;
+				});
+			ageChunks.set(chunk, got);
+		}
+		const dec = await got;
+		return dec ? speciesTime(dec, rank - chunk * meta.speciesChunk) : null;
+	}
+	/** How long ago the group [a, b) arose, if it is a named clade and its age is known. */
+	function cladeAgeOf(a: number, b: number): number {
+		if (!clades || !cladeAges) return 0;
+		let i = cladeAt(clades, a);
+		while (i >= 0 && !(clades.start[i] === a && clades.tips[i] === b - a)) i = clades.parent[i];
+		return i >= 0 ? decodeAge(cladeAges[i]) : 0;
+	}
 
 	function speciesName(rank: number): string | null {
 		const chunk = Math.floor(rank / meta.speciesChunk);
@@ -681,7 +800,7 @@ export async function startAtlas(root: HTMLElement) {
 		if (!got) {
 			speciesChunks.set(
 				chunk,
-				fetchText(`data/species/${chunk}.txt.gz`)
+				fetchText(`${DATA}species/${chunk}.txt.gz`)
 					.then((text) => {
 						speciesChunks.set(chunk, text.split('\n'));
 						refreshHover();
@@ -771,7 +890,7 @@ export async function startAtlas(root: HTMLElement) {
 	let partsKept: { from: number; to: number; box: Box }[] | null = null;
 	function mapParts() {
 		if (partsKept) return partsKept;
-		const regions = medals.filter((md) => md.m.span).map((md) => ({ from: md.m.s, to: md.m.s + md.m.n, box: md.m.box as Box }));
+		const regions = medals.filter((md) => md.m.span === 1).map((md) => ({ from: md.m.s, to: md.m.s + md.m.n, box: md.m.box as Box }));
 		const parts = [...regions];
 		if (regions.length) {
 			landmasses.forEach(([from], k) => {
@@ -802,6 +921,9 @@ export async function startAtlas(root: HTMLElement) {
 		// (a name stands for its group: pointing at it is pointing at that)
 		const name = nameAt(sx, sy);
 		if (name) return { ...targetOfMedal(name.md), medal: null };
+		// (a partner's photo lies over the others: it stands for its species)
+		const pd = partnerAt(sx, sy);
+		if (pd) return { a: pd.rank, b: pd.rank + 1, label: pd.name, sci: null, medal: null, species: true, box: null };
 		const md = medalAt(sx, sy);
 		if (md) return targetOfMedal(md);
 		const [wx, wy] = cam.toWorld(sx, sy);
@@ -920,7 +1042,8 @@ export async function startAtlas(root: HTMLElement) {
 			return;
 		}
 		const n = t.b - t.a;
-		const key = `${t.a}:${t.b}:${t.label}:${t.medal ? 1 : 0}`;
+		const symOn = layersOn.has('symbiosis') && relationsData ? 1 : 0;
+		const key = `${t.a}:${t.b}:${t.label}:${t.medal ? 1 : 0}:${symOn}`;
 		if (key !== tipKey) {
 			tipKey = key;
 			tip.replaceChildren();
@@ -946,6 +1069,15 @@ export async function startAtlas(root: HTMLElement) {
 				const count = document.createElement('span');
 				count.textContent = `${fmt.format(n)} species`;
 				text.append(count);
+			}
+			if (symOn && relationsData) {
+				const symCount = relationsData.countSymbiosisInRange(t.a, t.b);
+				if (symCount > 0) {
+					const relSpan = document.createElement('span');
+					relSpan.className = 'tip-layer';
+					relSpan.textContent = `${fmt.format(symCount)} symbiotic ${symCount === 1 ? 'link' : 'links'}`;
+					text.append(relSpan);
+				}
 			}
 			tip.append(text);
 		}
@@ -1006,14 +1138,18 @@ export async function startAtlas(root: HTMLElement) {
 	 */
 	let lineage = new Set<Medal>();
 	let pathMedals = new Set<Medal>();
+	/** The nearest photo holding the selection: the one kept when the photos of its partners take over the map. */
+	let ownMedal: Medal | null = null;
 
 	function findLineage() {
 		lineage = new Set();
 		pathMedals = new Set();
+		ownMedal = null;
 		if (!selected) return;
 		let at: Medal | null = null;
 		// (largest first: the last one found to hold the selection is the nearest around it)
 		for (const md of medals) if (md.m.b !== undefined && md.m.s <= selected.a && md.m.s + md.m.n >= selected.b) at = md;
+		ownMedal = at;
 		for (; at; at = at.parent) {
 			pathMedals.add(at);
 			if (at.parent) lineage.add(at);
@@ -1064,6 +1200,643 @@ export async function startAtlas(root: HTMLElement) {
 			history.replaceState(null, '', `${location.pathname}?${params}${location.hash}`);
 		}
 		requestRender();
+	}
+
+	// ── the timeline along the bottom: which moment this map shows, and the way
+	// to the others. Each era is a map of its own (src/atlas/shared/eras.js), so
+	// going to one loads it afresh; the view (the address's #x,y,zoom) is left
+	// behind, since the same place on another era's map is somewhere else.
+	const timeline = root.querySelector<HTMLElement>('.timeline');
+	if (timeline) {
+		root.dataset.era = ERA.id;
+		timeline.querySelector<HTMLElement>('.tl-name')!.textContent = ERA.name;
+		timeline.querySelector<HTMLElement>('.tl-when')!.textContent = `${ERA.at > 0 ? ERA.when : 'Today'} \u00b7 ${fmt.format(N)} species`;
+		timeline.title = ERA.blurb;
+		for (const b of timeline.querySelectorAll<HTMLButtonElement>('.tl-stop[data-era]')) {
+			const here = b.dataset.era === ERA.id;
+			if (here) b.setAttribute('aria-current', 'true');
+			b.addEventListener('click', () => {
+				if (!here) goToEra(b.dataset.era!);
+			});
+		}
+		const count = root.querySelector<HTMLElement>('[data-species-count]');
+		if (count) count.textContent = fmt.format(N);
+	}
+	/** Loads another era's map; `open` ("first:count", in that map) is selected there. */
+	function goToEra(id: string, open?: string) {
+		const era = ERAS.find((e) => e.id === id);
+		if (!era) return;
+		const params = new URLSearchParams(location.search);
+		if (era.at > 0) params.set('era', era.id);
+		else params.delete('era');
+		if (open) params.set('open', open);
+		else params.delete('open');
+		const qs = params.toString().replace(/%2C/g, ',');
+		root.dataset.leaving = era.id;
+		window.setTimeout(() => location.assign(`${location.pathname}${qs ? `?${qs}` : ''}`), cam.instant ? 0 : 220);
+	}
+
+	// ── map layers, each switched on or off from the bar at the top (the list is in layers.ts)
+	const LAYERS_KEY = 'atlas.layers';
+	let storedLayers: string | null = null;
+	try {
+		storedLayers = localStorage.getItem(LAYERS_KEY);
+	} catch {
+		// (storage is off limits in some private windows: the choice then lasts only for the visit)
+	}
+	const layersOn = readLayers(location.search, storedLayers);
+	const layerChips = [...root.querySelectorAll<HTMLButtonElement>('.layer-chip[data-layer]')];
+	const layerLegends = [...root.querySelectorAll<HTMLElement>('.layer-legend[data-legend]')];
+	/** how far each layer is shown: they ease in and out */
+	const layerAmt = Object.fromEntries(LAYERS.map((l) => [l.id, layersOn.has(l.id) ? 1 : 0])) as Record<LayerId, number>;
+	/** whether the selection has relationships to draw (set once they have been worked out) */
+	let selectionLinked = false;
+	let relationsData: RelationsStore | null = null;
+	let relationsLoad: Promise<RelationsStore | null> | null = null;
+	let relEdgeCount = 0;
+	let relPinCount = 0;
+	let focusPinData = new Float32Array(4 * 256);
+	let focusPinStamp = '';
+	let focusPinCount = 0;
+	let focusEdgeHit = false;
+
+	/**
+	 * The switches, and a legend for each layer while it has something on the
+	 * map: the relationships while something with relationships is selected, the
+	 * symbiosis web unless those relationships have taken its place.
+	 */
+	function syncLayerUi() {
+		for (const chip of layerChips) chip.setAttribute('aria-checked', layersOn.has(chip.dataset.layer as LayerId) ? 'true' : 'false');
+		const linked = layersOn.has('relationships') && !!selected && selectionLinked;
+		for (const el of layerLegends) {
+			const id = el.dataset.legend as LayerId;
+			el.hidden = !layersOn.has(id) || (id === 'relationships' ? !linked : linked);
+		}
+	}
+
+	function ensureRelations(): Promise<RelationsStore | null> {
+		if (relationsData) return Promise.resolve(relationsData);
+		if (!relationsLoad) {
+			relationsLoad = loadRelations(col, row)
+				.then((store) => {
+					relationsData = store;
+					relEdgeCount = store.symbiosisCount;
+					relPinCount = store.pinCount;
+					const g = gl!;
+					g.bindBuffer(g.ARRAY_BUFFER, relInstBuf);
+					g.bufferData(g.ARRAY_BUFFER, store.edgeInstances, g.STATIC_DRAW);
+					g.bindBuffer(g.ARRAY_BUFFER, pinInstBuf);
+					g.bufferData(g.ARRAY_BUFFER, store.pinInstances, g.STATIC_DRAW);
+					focusPinStamp = '';
+					refreshHover();
+					if (selected && selected.b - selected.a <= 64) {
+						void populateCardRelations(selected, cardToken);
+					}
+					requestRender();
+					return store;
+				})
+				.catch((err) => {
+					console.warn('Species relationships unavailable', err);
+					relationsLoad = null;
+					return null;
+				});
+		}
+		return relationsLoad;
+	}
+
+	function setLayer(id: LayerId, on: boolean) {
+		if (layersOn.has(id) === on) return;
+		if (on) layersOn.add(id);
+		else layersOn.delete(id);
+		try {
+			localStorage.setItem(LAYERS_KEY, JSON.stringify([...layersOn]));
+		} catch {
+			// (see above)
+		}
+		const params = new URLSearchParams(location.search);
+		params.delete('layer'); // (the older form, for the symbiosis web alone)
+		const value = layersParam(layersOn);
+		if (value === null) params.delete('layers');
+		else params.set('layers', value);
+		const qs = params.toString().replace(/%2C/g, ','); // (the list stays readable)
+		history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}${location.hash}`);
+		if (on && (id === 'symbiosis' || selected)) void ensureRelations();
+		syncLayerUi();
+		tipKey = '';
+		refreshHover();
+		requestRender();
+	}
+
+	for (const chip of layerChips) {
+		chip.addEventListener('click', () => {
+			const id = chip.dataset.layer as LayerId;
+			setLayer(id, !layersOn.has(id));
+		});
+	}
+	syncLayerUi();
+	if (layersOn.has('symbiosis')) void ensureRelations();
+
+	function drawSymbiosisLayer(ratio: number, amount: number, now: number): boolean {
+		if (!relationsData || relEdgeCount === 0 || amount <= 0.004) return false;
+		const g = gl!;
+		const h0 = hover ? hover.a : 0;
+		const h1 = hover ? hover.b : 0;
+		const s0 = selected ? selected.a : 0;
+		const s1 = selected ? selected.b : 0;
+		const hasFocus = h1 > h0 || s1 > s0;
+		const stamp = `${s0}:${s1}|${h0}:${h1}|${relEdgeCount}`;
+		if (stamp !== focusPinStamp) {
+			focusPinStamp = stamp;
+			focusPinCount = 0;
+			focusEdgeHit = false;
+			if (hasFocus) {
+				const edgesArr = relationsData.edgeInstances;
+				const wantBeacons = (s1 > s0 && s1 - s0 <= 2000) || (h1 > h0 && h1 - h0 <= 2000);
+				const seenRanks = wantBeacons ? new Set<number>() : null;
+				const pushPin = (wx: number, wy: number, rank: number, tc: number) => {
+					if (!seenRanks || seenRanks.has(rank) || focusPinCount >= 1024) return;
+					seenRanks.add(rank);
+					if ((focusPinCount + 1) * 4 > focusPinData.length) {
+						const bigger = new Float32Array(focusPinData.length * 2);
+						bigger.set(focusPinData);
+						focusPinData = bigger;
+					}
+					const o = focusPinCount++ * 4;
+					focusPinData[o] = wx;
+					focusPinData[o + 1] = wy;
+					focusPinData[o + 2] = rank;
+					focusPinData[o + 3] = tc;
+				};
+				for (let i = 0; i < relEdgeCount; i++) {
+					const o = i * 8;
+					const rA = edgesArr[o + 4];
+					const rB = edgesArr[o + 5];
+					const hitS = s1 > s0 && ((rA >= s0 && rA < s1) || (rB >= s0 && rB < s1));
+					const hitH = h1 > h0 && ((rA >= h0 && rA < h1) || (rB >= h0 && rB < h1));
+					if (!hitS && !hitH) continue;
+					focusEdgeHit = true;
+					if (!wantBeacons) break;
+					const tc = edgesArr[o + 6];
+					pushPin(edgesArr[o], edgesArr[o + 1], rA, tc);
+					pushPin(edgesArr[o + 2], edgesArr[o + 3], rB, tc);
+				}
+				if (focusPinCount > 0) {
+					g.bindBuffer(g.ARRAY_BUFFER, focusPinBuf);
+					g.bufferData(g.ARRAY_BUFFER, focusPinData.subarray(0, focusPinCount * 4), g.DYNAMIC_DRAW);
+				}
+			}
+		}
+
+		const zoomDev = cam.view.zoom * ratio;
+		g.enable(g.BLEND);
+		g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+
+		// 1. Arcs: ambient pass, then focused pass on top
+		g.useProgram(relProg);
+		g.bindVertexArray(relVao);
+		g.uniform2f(relU.uRes, canvas.width, canvas.height);
+		g.uniform2f(relU.uCenter, cam.view.x, cam.view.y);
+		g.uniform1f(relU.uZoom, zoomDev);
+		g.uniform1f(relU.uPx, ratio);
+		g.uniform1f(relU.uAlpha, amount);
+		g.uniform1f(relU.uFlow, cam.instant ? 0 : (now * 0.00045) % 1);
+		g.uniform1f(relU.uMotion, cam.instant ? 0 : 1);
+		g.uniform2f(relU.uHoverRange, h0, h1);
+		g.uniform2f(relU.uSelectRange, s0, s1);
+		g.uniform1f(relU.uAnyFocus, focusEdgeHit ? 1 : 0);
+
+		g.uniform1f(relU.uPass, 0);
+		g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, RIBBON_VERTS, relEdgeCount);
+		if (focusEdgeHit) {
+			g.uniform1f(relU.uPass, 1);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, RIBBON_VERTS, relEdgeCount);
+		}
+
+		// 2. Hex endpoint rings when zoomed near cell scale, plus partner beacons for focused species
+		const ringFade = smoothstep(1.8, 4.5, cam.view.zoom) * amount;
+		if (ringFade > 0.01 && relPinCount > 0) {
+			g.useProgram(pinProg);
+			g.bindVertexArray(ambientPinVao);
+			g.uniform2f(pinU.uRes, canvas.width, canvas.height);
+			g.uniform2f(pinU.uCenter, cam.view.x, cam.view.y);
+			g.uniform1f(pinU.uZoom, zoomDev);
+			g.uniform1f(pinU.uPx, ratio);
+			g.uniform1f(pinU.uMinRad, 0);
+			g.uniform1f(pinU.uAlpha, ringFade);
+			g.uniform1f(pinU.uBeacon, 0);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, relPinCount);
+		}
+		if (focusPinCount > 0) {
+			g.useProgram(pinProg);
+			g.bindVertexArray(focusPinVao);
+			g.uniform2f(pinU.uRes, canvas.width, canvas.height);
+			g.uniform2f(pinU.uCenter, cam.view.x, cam.view.y);
+			g.uniform1f(pinU.uZoom, zoomDev);
+			g.uniform1f(pinU.uPx, ratio);
+			g.uniform1f(pinU.uMinRad, 3.6 * ratio);
+			g.uniform1f(pinU.uAlpha, amount);
+			g.uniform1f(pinU.uBeacon, 1);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, focusPinCount);
+		}
+
+		g.disable(g.BLEND);
+		g.bindVertexArray(null);
+		return focusEdgeHit && !cam.instant;
+	}
+
+	// ── the selection's relationships: what it eats (green, out from it), what
+	// lives on it (red, in to it), its symbiotic partners. Only these are drawn
+	// while something is selected; the symbiosis layer gives way to them.
+	const selRel = { stamp: '', edgeCount: 0, pinCount: 0 };
+
+	/** Works out the selection's relationships when it changes (kept after a deselect, for the fade-out and a return). */
+	function syncSelectionRelations() {
+		if (!relationsData || !selected || !layersOn.has('relationships')) return;
+		const stamp = `${selected.a}:${selected.b}`;
+		if (stamp === selRel.stamp) return;
+		selRel.stamp = stamp;
+		const sel = relationsData.edgesForSelection(selected.a, selected.b);
+		selRel.edgeCount = sel.edgeCount;
+		selRel.pinCount = sel.pinCount;
+		selectionLinked = sel.edgeCount > 0;
+		syncLayerUi();
+		if (sel.edgeCount > 0) {
+			const g = gl!;
+			g.bindBuffer(g.ARRAY_BUFFER, selRelInstBuf);
+			g.bufferData(g.ARRAY_BUFFER, sel.edges, g.DYNAMIC_DRAW);
+			g.bindBuffer(g.ARRAY_BUFFER, selPinBuf);
+			g.bufferData(g.ARRAY_BUFFER, sel.pins, g.DYNAMIC_DRAW);
+		}
+		void findPartnerPhotos(stamp, sel.partners);
+	}
+
+	function drawSelectionRelations(ratio: number, amount: number, now: number): boolean {
+		if (!relationsData || amount <= 0.004 || selRel.edgeCount === 0) return false;
+		const g = gl!;
+
+		const zoomDev = cam.view.zoom * ratio;
+		g.enable(g.BLEND);
+		g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+
+		g.useProgram(selRelProg);
+		g.bindVertexArray(selRelVao);
+		g.uniform2f(selRelU.uRes, canvas.width, canvas.height);
+		g.uniform2f(selRelU.uCenter, cam.view.x, cam.view.y);
+		g.uniform1f(selRelU.uZoom, zoomDev);
+		g.uniform1f(selRelU.uPx, ratio);
+		g.uniform1f(selRelU.uAlpha, amount);
+		g.uniform1f(selRelU.uFlow, cam.instant ? 0 : (now * 0.00045) % 1);
+		g.uniform1f(selRelU.uMotion, cam.instant ? 0 : 1);
+		g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, RIBBON_VERTS, selRel.edgeCount);
+
+		// a beacon on every partner, smaller when there are many
+		if (selRel.pinCount > 0) {
+			g.useProgram(pinProg);
+			g.bindVertexArray(selPinVao);
+			g.uniform2f(pinU.uRes, canvas.width, canvas.height);
+			g.uniform2f(pinU.uCenter, cam.view.x, cam.view.y);
+			g.uniform1f(pinU.uZoom, zoomDev);
+			g.uniform1f(pinU.uPx, ratio);
+			g.uniform1f(pinU.uMinRad, (3.4 - 1.4 * smoothstep(40, 1200, selRel.pinCount)) * ratio);
+			g.uniform1f(pinU.uAlpha, amount);
+			g.uniform1f(pinU.uBeacon, 1);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, selRel.pinCount);
+		}
+
+		g.disable(g.BLEND);
+		g.bindVertexArray(null);
+		return !cam.instant;
+	}
+
+	// ── photos of the selection's partners. Species have no photos of their own
+	// here, so Wikipedia is asked for them, a batch at a time, as it is for a
+	// species' card: the first partners straight away (spread over the map), then,
+	// each time the view comes to rest, those on screen that have room for a photo.
+	// Each photo sits on its partner's cell, rimmed in the colour of their link,
+	// and takes the place of the usual photos while the selection lasts. They are
+	// placed in the order the partners were ranked, each where it does not cover
+	// one already placed, so that zooming in brings out more.
+	interface PartnerDisc {
+		/** its place in the ranking of the selection's partners */
+		order: number;
+		rank: number;
+		wx: number;
+		wy: number;
+		typeCode: number;
+		name: string;
+		url: string;
+		/** square crop of the photo: u0, v0, u size, v size */
+		uv: [number, number, number, number];
+		alpha: number;
+		hover: number;
+		sx: number;
+		sy: number;
+		r: number;
+	}
+	/** photos asked for on selecting, and at most on each rest of the view after that */
+	const FIRST_BATCH = 40;
+	const VIEW_BATCH = 20;
+	const partnerDiscs = {
+		stamp: '',
+		partners: [] as SelectionPartner[],
+		/** which partners have been looked up (1), by place in `partners` */
+		asked: new Uint8Array(0),
+		/** species looked up so far: one photo apiece, however many strains of it are linked */
+		keys: new Set<string>(),
+		items: [] as PartnerDisc[],
+		busy: false,
+		/** batches answered: the first decides whether the partners take over the photos */
+		answered: 0,
+		/** the view (and batch) last searched for partners with room for a photo */
+		scanned: '',
+		/** the view at rest, and how many batches it has asked for (a few: some names find no photo, and leave room for others) */
+		restView: '',
+		restBatches: 0,
+	};
+	const partnerPhotoOf = new Map<string, { url: string; w: number; h: number } | null>();
+	const partnerTex = new Map<string, Slot>();
+	let partnerTexLoads = 0;
+	/** Wikipedia files a species under its binomial: a strain or subspecies is looked up as its species. */
+	const lookupName = (name: string) => {
+		const w = name.split(' ');
+		if (w[0] === 'Candidatus' && w.length >= 3) return w.slice(0, 3).join(' ');
+		return w.length >= 2 && /^[a-z-]+$/.test(w[1]) ? `${w[0]} ${w[1]}` : name;
+	};
+	const NOT_A_PORTRAIT = /\.svg|\b(map|range|distribution|cladogram|diagram|logo|icon|locator)\b/i;
+
+	/** Asks Wikipedia for the lead photo of each name not asked about before, fifty names a request. */
+	async function wikiPhotos(names: string[]) {
+		const todo = [...new Set(names)].filter((n) => !partnerPhotoOf.has(n));
+		for (let i = 0; i < todo.length; i += 50) {
+			const batch = todo.slice(i, i + 50);
+			const params = new URLSearchParams({
+				action: 'query',
+				format: 'json',
+				formatversion: '2',
+				origin: '*',
+				redirects: '1',
+				prop: 'pageimages',
+				piprop: 'thumbnail',
+				pithumbsize: '240',
+				pilimit: '50',
+				titles: batch.join('|'),
+			});
+			const res = await fetch(`https://en.wikipedia.org/w/api.php?${params}`);
+			if (!res.ok) throw new Error(`Wikipedia: HTTP ${res.status}`);
+			type Hop = { from: string; to: string };
+			const data = (await res.json()) as {
+				query?: { normalized?: Hop[]; redirects?: Hop[]; pages?: { title: string; thumbnail?: { source: string; width: number; height: number } }[] };
+			};
+			const q = data.query ?? {};
+			const normalized = new Map((q.normalized ?? []).map((x) => [x.from, x.to]));
+			const redirected = new Map((q.redirects ?? []).map((x) => [x.from, x.to]));
+			const pages = new Map((q.pages ?? []).map((p) => [p.title, p]));
+			for (const name of batch) {
+				const title = normalized.get(name) ?? name;
+				const th = pages.get(redirected.get(title) ?? title)?.thumbnail;
+				let file = th?.source.split('?')[0] ?? '';
+				try {
+					file = decodeURIComponent(file);
+				} catch {
+					// (an odd escape: judge the name as it stands)
+				}
+				partnerPhotoOf.set(name, th && th.width > 0 && th.height > 0 && !NOT_A_PORTRAIT.test(file) ? { url: th.source, w: th.width, h: th.height } : null);
+			}
+		}
+	}
+
+	/** Starts afresh for a new selection, asking straight away for its first partners' photos. */
+	function findPartnerPhotos(stamp: string, partners: SelectionPartner[]) {
+		const st = partnerDiscs;
+		st.stamp = stamp;
+		st.partners = partners;
+		st.asked = new Uint8Array(partners.length);
+		st.keys = new Set();
+		st.items = [];
+		st.busy = false;
+		st.answered = 0;
+		st.scanned = '';
+		st.restView = '';
+		st.restBatches = 0;
+		if (partners.length) void askPartners(stamp, partners.slice(0, FIRST_BATCH).map((_, i) => i));
+	}
+
+	/** Looks up photos for the partners at these places in the ranking. */
+	async function askPartners(stamp: string, idxs: number[]) {
+		const st = partnerDiscs;
+		st.busy = true;
+		for (const i of idxs) st.asked[i] = 1;
+		try {
+			const names = await Promise.all(idxs.map((i) => speciesNameLoaded(st.partners[i].rank)));
+			if (st.stamp !== stamp) return;
+			const picks: { i: number; name: string; key: string }[] = [];
+			idxs.forEach((i, n) => {
+				const name = names[n];
+				if (!name) return;
+				const key = lookupName(name);
+				if (st.keys.has(key)) return;
+				st.keys.add(key);
+				picks.push({ i, name, key });
+			});
+			await wikiPhotos(picks.map((x) => x.key));
+			if (st.stamp !== stamp) return;
+			for (const { i, name, key } of picks) {
+				const photo = partnerPhotoOf.get(key);
+				if (!photo) continue;
+				const p = st.partners[i];
+				// the middle square of a landscape photo; of a portrait one, nearer the top, where a head usually is
+				const uv: [number, number, number, number] =
+					photo.w >= photo.h ? [(1 - photo.h / photo.w) / 2, 0, photo.h / photo.w, 1] : [0, 0.3 * (1 - photo.w / photo.h), 1, photo.w / photo.h];
+				st.items.push({ order: i, rank: p.rank, wx: p.wx, wy: p.wy, typeCode: p.typeCode, name, url: photo.url, uv, alpha: 0, hover: 0, sx: 0, sy: 0, r: 0 });
+			}
+			st.items.sort((x, y) => x.order - y.order);
+		} catch (err) {
+			console.warn('Photos of related species unavailable', err);
+		} finally {
+			if (st.stamp === stamp) {
+				st.busy = false;
+				st.answered++;
+				requestRender();
+			}
+		}
+	}
+
+	/**
+	 * Once the view is at rest: asks for the partners on screen, best ranked
+	 * first, that would have room for a photo where they are.
+	 */
+	function askForView(taken: [number, number, number][], size: number) {
+		const st = partnerDiscs;
+		if (st.busy || !st.answered || cam.moving || dragging || !partnerMode()) return;
+		const z = cam.view.zoom;
+		const view = `${cam.view.x},${cam.view.y},${z},${cam.vw},${cam.vh}`;
+		const scan = `${view},${st.answered}`;
+		if (scan === st.scanned) return;
+		st.scanned = scan;
+		if (view !== st.restView) {
+			st.restView = view;
+			st.restBatches = 0;
+		}
+		if (st.restBatches >= 4) return;
+		const room = taken.slice();
+		const onScreen = (x: number, y: number) => x > -size && x < cam.vw + size && y > -size && y < cam.vh + size;
+		for (const d of st.items) if (onScreen(d.sx, d.sy)) room.push([d.sx, d.sy, size]);
+		const picks: number[] = [];
+		for (let i = 0; i < st.partners.length && picks.length < VIEW_BATCH; i++) {
+			if (st.asked[i]) continue;
+			const p = st.partners[i];
+			const sx = (p.wx - cam.view.x) * z + cam.vw / 2;
+			const sy = (p.wy - cam.view.y) * z + cam.vh / 2;
+			if (!onScreen(sx, sy)) continue;
+			if (room.some(([x, y, r]) => Math.hypot(sx - x, sy - y) < size + r + 3)) continue;
+			room.push([sx, sy, size]);
+			picks.push(i);
+		}
+		if (picks.length) {
+			st.restBatches++;
+			void askPartners(st.stamp, picks);
+		}
+	}
+
+	/** Whether the selection's partners have the map's photos to themselves (from when they are asked for, unless the first batch finds none). */
+	function partnerMode(): boolean {
+		const st = partnerDiscs;
+		return (
+			layersOn.has('relationships') &&
+			!!selected &&
+			st.stamp === `${selected.a}:${selected.b}` &&
+			st.partners.length > 0 &&
+			(!st.answered || st.items.length > 0)
+		);
+	}
+
+	function partnerTexOf(d: PartnerDisc): Tex | null {
+		const t = partnerTex.get(d.url);
+		if (t && typeof t === 'object') {
+			t.used = frameNo;
+			return t;
+		}
+		if (!t && partnerTexLoads < 8) {
+			partnerTex.set(d.url, 'loading');
+			partnerTexLoads++;
+			loadTexture(d.url)
+				.then((tex) => {
+					partnerTex.set(d.url, { tex, used: frameNo });
+					evict(partnerTex, 160);
+				})
+				.catch(() => partnerTex.set(d.url, 'failed'))
+				.finally(() => {
+					partnerTexLoads--;
+					requestRender();
+				});
+		}
+		return null;
+	}
+
+	/** Places the partners' photos for this frame and eases each in or out. */
+	function updatePartnerDiscs(dt: number): boolean {
+		const on = partnerMode();
+		const z = cam.view.zoom;
+		const k = 1 - Math.exp(-dt / 110);
+		const kMark = 1 - Math.exp(-dt / 130);
+		const size = (19 + 13 * smoothstep(1.5, 40, z)) * discScale();
+		// what they must keep clear of: the photos still shown, and the selection's own cell, where its links meet
+		const taken: [number, number, number][] = [];
+		for (const md of shownMedals) taken.push([md.sx, md.sy, md.rpx]);
+		if (selected && selected.b - selected.a <= 64) {
+			const r0 = selected.a;
+			taken.push([(col[r0] + 0.5 * (row[r0] & 1) - cam.view.x) * z + cam.vw / 2, (row[r0] * SQRT3_2 - cam.view.y) * z + cam.vh / 2, 6]);
+		}
+		let animating = false;
+		for (const d of partnerDiscs.items) {
+			const hGoal = hover?.species && hover.a === d.rank ? 1 : 0;
+			if (d.hover !== hGoal) {
+				d.hover += (hGoal - d.hover) * kMark;
+				if (Math.abs(hGoal - d.hover) < 0.01) d.hover = hGoal;
+				else animating = true;
+			}
+			d.sx = (d.wx - cam.view.x) * z + cam.vw / 2;
+			d.sy = (d.wy - cam.view.y) * z + cam.vh / 2;
+			d.r = size * (1 + 0.06 * d.hover);
+			let want = on && d.sx > -size && d.sx < cam.vw + size && d.sy > -size && d.sy < cam.vh + size;
+			if (want) want = partnerTexOf(d) !== null;
+			if (want) {
+				for (const [x, y, r] of taken) {
+					if (Math.hypot(d.sx - x, d.sy - y) < size + r + 3) {
+						want = false;
+						break;
+					}
+				}
+			}
+			if (want) taken.push([d.sx, d.sy, size]);
+			const goal = want ? 1 : 0;
+			if (d.alpha !== goal) {
+				d.alpha += (goal - d.alpha) * k;
+				if (Math.abs(goal - d.alpha) < 0.01) d.alpha = goal;
+				else animating = true;
+			}
+		}
+		askForView(taken, size);
+		return animating;
+	}
+
+	function partnerAt(sx: number, sy: number): PartnerDisc | null {
+		for (let i = partnerDiscs.items.length - 1; i >= 0; i--) {
+			const d = partnerDiscs.items[i];
+			if (d.alpha >= 0.5 && Math.hypot(d.sx - sx, d.sy - sy) <= d.r) return d;
+		}
+		return null;
+	}
+
+	/** rim colour of a partner's photo: that of their link on the map */
+	const rimOf = (typeCode: number): [number, number, number] =>
+		typeCode >= 12 ? [0.38, 0.88, 0.3] : typeCode >= 6 ? [0.98, 0.29, 0.26] : [0.43, 0.91, 0.66];
+
+	function drawPartnerDiscs(ratio: number): void {
+		const g = gl!;
+		const shown = partnerDiscs.items.filter((d) => d.alpha > 0.01);
+		if (!shown.length) return;
+		g.useProgram(medalProg);
+		g.bindVertexArray(medalVao);
+		g.enable(g.BLEND);
+		g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+		g.uniform2f(medalU.uRes, canvas.width, canvas.height);
+		g.uniform1f(medalU.uPx, ratio);
+		g.uniform1i(medalU.uTex, 0);
+		g.uniform1i(medalU.uProfile, 1);
+		g.uniform2f(medalU.uWeb, web.mix, web.show);
+		g.activeTexture(g.TEXTURE1);
+		g.bindTexture(g.TEXTURE_2D, profileTex);
+		g.activeTexture(g.TEXTURE0);
+		g.bindBuffer(g.ARRAY_BUFFER, instBuf);
+		const one = new Float32Array(INST);
+		for (const d of shown) {
+			const t = partnerTex.get(d.url);
+			if (!t || typeof t !== 'object') continue;
+			t.used = frameNo;
+			const r = d.r * (0.86 + 0.14 * d.alpha) * ratio;
+			one[0] = d.sx * ratio;
+			one[1] = d.sy * ratio;
+			one[2] = r;
+			one[3] = d.alpha;
+			one.set(d.uv, 4);
+			one[8] = one[9] = one[10] = 0.5;
+			one[11] = 1; // (only placed once its photo is in)
+			one[12] = 0; // a plain round edge
+			one[13] = 0;
+			one[14] = Math.min(shadowReach(2) * discScale(), 0.5 * d.r) * ratio;
+			one[15] = d.hover;
+			one[16] = 0.5 / (profileRows || 1); // (row 0 of the web outlines is flat)
+			one[17] = 0;
+			const [cr, cg, cb] = rimOf(d.typeCode);
+			g.uniform4f(medalU.uRimTint, cr, cg, cb, 0.9);
+			g.bindTexture(g.TEXTURE_2D, t.tex);
+			g.bufferData(g.ARRAY_BUFFER, one, g.DYNAMIC_DRAW);
+			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, 1);
+		}
+		g.uniform4f(medalU.uRimTint, 0, 0, 0, 0);
+		g.disable(g.BLEND);
+		g.bindVertexArray(null);
 	}
 
 	// Web-style outlines live in a texture, a row of heights round the edge for
@@ -1267,6 +2040,8 @@ export async function startAtlas(root: HTMLElement) {
 		const k = 1 - Math.exp(-dt / 110);
 		const kMark = 1 - Math.exp(-dt / 130);
 		const chosen = selected ? medalByRange.get(`${selected.a}:${selected.b - selected.a}`) : undefined;
+		// while the photos of the selection's partners are on the map, the usual ones make way (all but its own)
+		const partnersOn = partnerMode();
 		let animating = false;
 		const shown: Medal[] = [];
 		tilesNow = [];
@@ -1296,10 +2071,11 @@ export async function startAtlas(root: HTMLElement) {
 			md.rpx = rpx;
 			// Once the zoom reaches the level a disc was given, it is clear of every
 			// other disc from there on: it appears, and stays.
-			const want = z >= m.b && sx > -rpx - 24 && sx < cam.vw + rpx + 24 && sy > -rpx - 24 && sy < cam.vh + rpx + 24;
+			const want =
+				z >= m.b && (!partnersOn || md === ownMedal) && sx > -rpx - 24 && sx < cam.vw + rpx + 24 && sy > -rpx - 24 && sy < cam.vh + rpx + 24;
 			if (want) shown.push(md);
 			// Fetch a tile a little before its disc is due, and a little beyond the screen's edge.
-			if (m.img && 't' in m.img && !tiles.has(m.key)) {
+			if (m.img && 't' in m.img && !tiles.has(m.key) && (!partnersOn || md === ownMedal)) {
 				const margin = 260;
 				if (want) tilesNow.push(md);
 				else if (sx > -margin && sx < cam.vw + margin && sy > -margin && sy < cam.vh + margin) tilesSoon.push(md);
@@ -1355,6 +2131,7 @@ export async function startAtlas(root: HTMLElement) {
 		g.uniform1i(medalU.uTex, 0);
 		g.uniform1i(medalU.uProfile, 1);
 		g.uniform2f(medalU.uWeb, web.mix, web.show);
+		g.uniform4f(medalU.uRimTint, 0, 0, 0, 0);
 		g.activeTexture(g.TEXTURE1);
 		g.bindTexture(g.TEXTURE_2D, profileTex);
 		g.activeTexture(g.TEXTURE0);
@@ -1387,6 +2164,7 @@ export async function startAtlas(root: HTMLElement) {
 				if (tile) {
 					tex = tile.tex;
 					has = 1;
+					if (m.img.c) [u0, v0, us, vs] = m.img.c;
 				}
 			} else if (m.img) {
 				const hero = m.img.hero && r > 56 ? heroTex(m.key) : null;
@@ -1477,7 +2255,9 @@ export async function startAtlas(root: HTMLElement) {
 			if (pointer && !dragging) refreshHover();
 		}
 		if (!firstFrame) firstFrame = now;
+		syncSelectionRelations();
 		if (updateMedals(dt, now)) animating = true;
+		if (updatePartnerDiscs(dt)) animating = true;
 		// the highlight under the pointer eases in; the one left behind eases out
 		const ease = 1 - Math.exp(-dt / 140);
 		const nowGoal = hover ? 1 : 0;
@@ -1517,6 +2297,14 @@ export async function startAtlas(root: HTMLElement) {
 		}
 		web.show = smoothstep(0, 600, now - firstFrame - 700);
 		if (web.show < 1 && web.mix > 0) animating = true;
+		for (const l of LAYERS) {
+			const goal = layersOn.has(l.id) ? 1 : 0;
+			if (layerAmt[l.id] !== goal) {
+				layerAmt[l.id] += (goal - layerAmt[l.id]) * ease;
+				if (Math.abs(goal - layerAmt[l.id]) < 0.004) layerAmt[l.id] = goal;
+				else animating = true;
+			}
+		}
 
 		// The map is worked out afresh only when what it shows has changed: the
 		// view, the highlight under the pointer or the selection's outline.
@@ -1537,7 +2325,7 @@ export async function startAtlas(root: HTMLElement) {
 			// (should a copy that size be refused, the map is simply drawn straight to the screen every time)
 			mapCopy.ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
 		}
-		const shows = `${cam.view.x},${cam.view.y},${cam.view.zoom},${glow.now},${glow.old},${glow.nowAmt},${glow.oldAmt},${glow.nowDim},${glow.oldDim},${mark.range},${mark.amt},${mark.focus}`;
+		const shows = `${cam.view.x},${cam.view.y},${cam.view.zoom},${glow.now},${glow.old},${glow.nowAmt},${glow.oldAmt},${glow.nowDim},${glow.oldDim},${mark.range},${mark.amt},${mark.focus},${layerAmt.symbiosis.toFixed(3)}`;
 		if (!mapCopy.ok || shows !== mapCopy.shows) {
 			mapCopy.shows = shows;
 			g.bindFramebuffer(g.FRAMEBUFFER, mapCopy.ok ? mapCopy.frame : null);
@@ -1547,6 +2335,7 @@ export async function startAtlas(root: HTMLElement) {
 			g.uniform2f(mapU.uCenter, cam.view.x, cam.view.y);
 			g.uniform1f(mapU.uZoom, cam.view.zoom * ratio);
 			g.uniform1f(mapU.uPx, ratio);
+			g.uniform1f(mapU.uLayerDim, layerAmt.symbiosis * (1 - mark.focus));
 			g.uniform2f(mapU.uGrid, W, H);
 			g.uniform4f(mapU.uHover, glow.now[0], glow.now[1], glow.old[0], glow.old[1]);
 			g.uniform4f(mapU.uHoverAmt, glow.nowAmt, glow.oldAmt, glow.nowDim, glow.oldDim);
@@ -1575,11 +2364,17 @@ export async function startAtlas(root: HTMLElement) {
 		}
 
 		// the web's lines lie on the map, under the photos they join
+		const webAmt = web.mix * web.show * (1 - 0.78 * layerAmt.symbiosis);
 		if (web.mix > 0) {
 			updateProfiles();
-			if (web.mix * web.show > 0.004 && drawLinks(ratio, web.mix * web.show, now)) animating = true;
+			if (webAmt > 0.004 && drawLinks(ratio, webAmt, now)) animating = true;
 		}
+		// (the symbiosis web gives way to a selection's own relationships, where those are shown)
+		const ambientAmt = layerAmt.symbiosis * (1 - mark.focus * layerAmt.relationships);
+		if (ambientAmt > 0.004 && drawSymbiosisLayer(ratio, ambientAmt, now)) animating = true;
+		if (drawSelectionRelations(ratio, mark.amt * layerAmt.relationships, now)) animating = true;
 		if (drawMedals(ratio, dt)) animating = true;
+		drawPartnerDiscs(ratio);
 		if (updateCallouts(now)) animating = true;
 
 		if (animating) requestRender();
@@ -1682,8 +2477,8 @@ export async function startAtlas(root: HTMLElement) {
 		const homeChip = document.createElement('i');
 		homeChip.className = 'chip';
 		homeChip.innerHTML =
-			'<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2.5l3.2 1.85v3.7L12 9.9 8.8 8.05v-3.7zM6.1 12.2l3.2 1.85v3.7L6.1 19.6l-3.2-1.85v-3.7zM17.9 12.2l3.2 1.85v3.7l-3.2 1.85-3.2-1.85v-3.7z"/></svg>';
-		step('All Living Things', homeChip, goHome).classList.add('home');
+			'<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.4 9.27C14.86 10.01 15.18 11.95 15.02 12.04C14.87 12.13 13.35 10.89 12.44 10.98A4.2 4.2 0 1 1 15.4 9.27ZM14.16 18.9C13.79 18.07 11.95 17.37 11.95 17.2C11.95 17.02 13.79 16.32 14.16 15.49A4.2 4.2 0 1 1 14.16 18.9ZM6.44 13.02C7.35 13.11 8.87 11.87 9.02 11.96C9.18 12.05 8.86 13.99 9.4 14.73A4.2 4.2 0 1 1 6.44 13.02Z"/></svg>';
+		step('All', homeChip, goHome).classList.add('home');
 
 		// A long lineage is folded in the middle until asked for.
 		const fold = !trailOpen && chain.length > 7;
@@ -1724,7 +2519,7 @@ export async function startAtlas(root: HTMLElement) {
 	// ── the card: the end of the trail, describing what is selected
 	let creditsLoad: Promise<Record<string, Credit> | null> | null = null;
 	const getCredits = () =>
-		(creditsLoad ??= fetchText('data/credits.json.gz')
+		(creditsLoad ??= fetchText(`${DATA}credits.json.gz`)
 			.then((text) => JSON.parse(text) as Record<string, Credit>)
 			.catch(() => null));
 	let cardToken = 0;
@@ -1750,6 +2545,7 @@ export async function startAtlas(root: HTMLElement) {
 		const fig = card.querySelector<HTMLElement>('.card-photo')!;
 		const img = card.querySelector<HTMLImageElement>('.card-photo img')!;
 		const credit = card.querySelector<HTMLElement>('.card-credit')!;
+		const relBox = card.querySelector<HTMLElement>('.card-relations');
 		const prevBtn = card.querySelector<HTMLButtonElement>('.card-prev')!;
 		const nextBtn = card.querySelector<HTMLButtonElement>('.card-next')!;
 		const dots = card.querySelector<HTMLElement>('.card-dots')!;
@@ -1816,6 +2612,8 @@ export async function startAtlas(root: HTMLElement) {
 		card.hidden = true;
 		if (!selected) return;
 		selected = null;
+		selectionLinked = false;
+		syncLayerUi();
 		findLineage();
 		trailOpen = false;
 		updateTrail();
@@ -1844,6 +2642,82 @@ export async function startAtlas(root: HTMLElement) {
 		return box;
 	}
 
+	async function populateCardRelations(target: Target, token: number) {
+		const box = card.querySelector<HTMLElement>('.card-relations');
+		if (!box || target.b - target.a > 64) return;
+		const store = await ensureRelations();
+		if (!store || token !== cardToken) return;
+		const groups = store.partnersForRange(target.a, target.b, 8);
+		if (!groups.length || token !== cardToken) return;
+		const shown = groups.flatMap((grp) => grp.items);
+		const names = await Promise.all(shown.map((p) => speciesNameLoaded(p.partnerRank)));
+		if (token !== cardToken) return;
+		const nameOf = new Map(shown.map((p, i) => [p, names[i]]));
+		const head = document.createElement('div');
+		head.className = 'rel-heading';
+		head.textContent = 'Relationships';
+		const scroller = document.createElement('div');
+		scroller.className = 'rel-groups';
+		for (const grp of groups) {
+			const groupHead = document.createElement('div');
+			groupHead.className = 'rel-group-head';
+			const dot = document.createElement('i');
+			dot.className = `rel-dot ${grp.role}`;
+			const count = document.createElement('span');
+			count.className = 'rel-count';
+			count.textContent = fmt.format(grp.total);
+			groupHead.append(dot, grp.label, count);
+			const list = document.createElement('ul');
+			list.className = 'rel-list';
+			for (const p of grp.items) {
+				const partnerName = nameOf.get(p) || `Species #${p.partnerRank}`;
+				const li = document.createElement('li');
+				const btn = document.createElement('button');
+				btn.type = 'button';
+				btn.className = 'rel-item';
+				const partnerEl = document.createElement('span');
+				partnerEl.className = 'rel-partner';
+				partnerEl.textContent = partnerName;
+				btn.append(partnerEl);
+				// the kind of link, where the group heading does not already say it
+				if (grp.role === 'parasite' || grp.role === 'host' || grp.role === 'partner') {
+					const kind = document.createElement('span');
+					kind.className = 'rel-kind';
+					kind.textContent = p.phrase;
+					btn.append(kind);
+				}
+				const partnerTarget: Target = {
+					a: p.partnerRank,
+					b: p.partnerRank + 1,
+					label: partnerName,
+					sci: null,
+					medal: null,
+					species: true,
+					box: null,
+				};
+				btn.addEventListener('pointerenter', (e) => {
+					if (e.pointerType === 'mouse') setHover(partnerTarget);
+				});
+				btn.addEventListener('pointerleave', () => setHover(null));
+				btn.addEventListener('click', (e) => {
+					e.stopPropagation();
+					open(partnerTarget);
+				});
+				li.append(btn);
+				list.append(li);
+			}
+			if (grp.total > grp.items.length) {
+				const more = document.createElement('li');
+				more.className = 'rel-more';
+				more.textContent = `and ${fmt.format(grp.total - grp.items.length)} more on the map`;
+				list.append(more);
+			}
+			scroller.append(groupHead, list);
+		}
+		box.replaceChildren(head, scroller);
+		box.hidden = false;
+	}
+
 	async function showCard(target: Target, matchedPhotoIdx = 0, matchedWord = '') {
 		const token = ++cardToken;
 		cardActiveToken = token;
@@ -1865,6 +2739,7 @@ export async function startAtlas(root: HTMLElement) {
 		const title = card.querySelector<HTMLElement>('.card-title')!;
 		const sub = card.querySelector<HTMLElement>('.card-sub')!;
 		const credit = card.querySelector<HTMLElement>('.card-credit')!;
+		const relBox = card.querySelector<HTMLElement>('.card-relations');
 		const prevBtn = card.querySelector<HTMLButtonElement>('.card-prev')!;
 		const nextBtn = card.querySelector<HTMLButtonElement>('.card-next')!;
 		const dots = card.querySelector<HTMLElement>('.card-dots')!;
@@ -1878,7 +2753,12 @@ export async function startAtlas(root: HTMLElement) {
 			sub.append(em);
 		}
 		if (!t.species) sub.append(`${sub.childNodes.length ? ' · ' : ''}${fmt.format(n)} species`);
+		void fillCardTime(t, token);
 		credit.replaceChildren();
+		if (relBox) {
+			relBox.replaceChildren();
+			relBox.hidden = true;
+		}
 		fig.hidden = true;
 		prevBtn.hidden = true;
 		nextBtn.hidden = true;
@@ -1888,6 +2768,7 @@ export async function startAtlas(root: HTMLElement) {
 		img.onerror = null;
 		img.removeAttribute('src');
 		card.hidden = false;
+		if (n <= 64) void populateCardRelations(t, token);
 
 		if (md?.m.img) {
 			// Photo #0 is always the cover photo (shown immediately on map and card).
@@ -1950,12 +2831,36 @@ export async function startAtlas(root: HTMLElement) {
 		}
 	}
 
+	/** The card's line about when its subject lived. */
+	async function fillCardTime(t: Target, token: number) {
+		const el = card.querySelector<HTMLElement>('.card-time');
+		if (!el) return;
+		el.hidden = true;
+		el.textContent = '';
+		let text = '';
+		if (t.species || t.b - t.a === 1) {
+			// (a group of one species, a genus known from one: that species' dates)
+			const time = await speciesTimeLoaded(t.a);
+			if (time && time.start > 0) text = speciesTimeText(time);
+		} else {
+			await Promise.all([cladesReady, cladeAgesReady]);
+			const age = cladeAgeOf(t.a, t.b);
+			if (age > 0) text = cladeTimeText(age);
+		}
+		if (token !== cardToken || !text) return;
+		el.textContent = text;
+		el.hidden = false;
+	}
+
 	/** Makes `t` the selection: the map marks it and the card describes it. The view stays where it is. */
 	function select(t: Target, opts?: { matchedPhotoIdx?: number; matchedWord?: string }) {
 		panel.hidden = true;
 		const same = selected && selected.a === t.a && selected.b === t.b;
 		if (same && !opts?.matchedPhotoIdx) return; // it already is
 		selected = t;
+		selectionLinked = false;
+		syncLayerUi();
+		if (layersOn.has('relationships')) void ensureRelations();
 		findLineage();
 		trailOpen = false;
 		showCard(t, opts?.matchedPhotoIdx ?? 0, opts?.matchedWord ?? '');
@@ -2037,18 +2942,21 @@ export async function startAtlas(root: HTMLElement) {
 			return el;
 		};
 		const areas = medals.filter((md) => (md.m.out || md.m.span) && md.m.label);
-		for (const md of areas) {
+		for (let idx = 0; idx < areas.length; idx++) {
+			const md = areas[idx];
 			const el = document.createElement('button');
 			el.type = 'button';
 			el.className = 'callout';
 			el.tabIndex = -1; // the jump list is the keyboard's way to the same places
 			el.textContent = md.m.label;
 			el.hidden = true;
-			const span = !!md.m.span;
+			const span = md.m.span ?? 0;
 			const land = !span && md.m.b === undefined;
-			// (only an area inside another area is a lesser one: every area lies in some region or continent)
-			const sub = !span && !land && areas.some((o) => o !== md && !o.m.span && o.m.b !== undefined && o.m.s <= md.m.s && o.m.s + o.m.n >= md.m.s + md.m.n);
-			if (sub) el.classList.add('sub');
+			const depth = areas.filter(
+				(o, j) => j !== idx && o.m.s <= md.m.s && o.m.s + o.m.n >= md.m.s + md.m.n && (o.m.n > md.m.n || j < idx),
+			).length;
+			const level = Math.min(4, 1 + depth);
+			el.classList.add(`h${level}`);
 			if (span) el.classList.add('span');
 			if (land) el.classList.add('land');
 			// (The pointer goes to the map, which knows where the names are: see
@@ -2058,7 +2966,7 @@ export async function startAtlas(root: HTMLElement) {
 			named.push({
 				md,
 				el,
-				sub,
+				level,
 				span,
 				land,
 				w: 0,
@@ -2111,15 +3019,16 @@ export async function startAtlas(root: HTMLElement) {
 	 */
 	function spanPlaces(v: View, s: number) {
 		const sx = (wx: number) => (wx - v.x) * v.zoom + cam.vw / 2;
-		const spans = named.filter((c) => c.span && c.w > 0);
+		const spans = named.filter((c) => c.span > 0 && c.w > 0);
 		const out: { c: Callout; box: Rect; x0: number; x1: number; y: number; rule: boolean }[] = [];
 		if (!spans.length) return out;
-		// (they stand on one line; were one not to, the lowest would say where the row goes)
+		// (they stand on one line; were one not to, the lowest would say where the rows go)
 		const floor = Math.max(...spans.map((c) => (c.md.m.box[3] - v.y) * v.zoom + cam.vh / 2));
-		const y = Math.round(floor + 13 * s) + 0.5;
+		const maxTier = Math.max(...spans.map((c) => c.span));
 		const width = (c: Callout) => c.md.m.box[2] - c.md.m.box[0];
-		// the widest region first: its name is the one that keeps the first row
-		for (const c of [...spans].sort((a, b) => width(b) - width(a))) {
+		// upper tiers first, and within each tier the widest first so its name keeps the main row
+		for (const c of [...spans].sort((a, b) => b.span - a.span || width(b) - width(a))) {
+			const y = Math.round(floor + (14 + 23 * (maxTier - c.span)) * s) + 0.5;
 			const x0 = sx(c.md.m.box[0]);
 			const x1 = sx(c.md.m.box[2]);
 			const w = c.w * s;
@@ -2127,10 +3036,11 @@ export async function startAtlas(root: HTMLElement) {
 			// (on screen, and clear of the controls in its corners)
 			const lo = Math.max(x0, 56) + w / 2 + 14;
 			const hi = Math.min(x1, cam.vw - 56) - w / 2 - 14;
-			const mid = hi >= lo ? clamp((x0 + x1) / 2, lo, hi) : (x0 + x1) / 2;
+			// (a land narrower than its name, as on the small maps of the past: the name still stays on screen)
+			const mid = hi >= lo ? clamp((x0 + x1) / 2, lo, hi) : clamp((x0 + x1) / 2, 56 + w / 2 + 14, cam.vw - 56 - w / 2 - 14);
 			let box: Rect = { x0: mid - w / 2, y0: y - h / 2, x1: mid + w / 2, y1: y + h / 2 };
 			let rule = x1 - x0 >= w + 48;
-			if (out.some((o) => rectsMeet(box, o.box, 8))) {
+			if (out.some((o) => o.c.span === c.span && rectsMeet(box, o.box, 8))) {
 				box = { x0: box.x0, y0: box.y0 + h + 3, x1: box.x1, y1: box.y1 + h + 3 };
 				rule = false;
 			}
@@ -2175,7 +3085,7 @@ export async function startAtlas(root: HTMLElement) {
 		// opening view, the one these places are worked out for, that is all there is of it.
 		const origin = root.getBoundingClientRect();
 		const taken: Rect[] = [];
-		for (const el of root.querySelectorAll<HTMLElement>('.path li:first-child, .controls, .info-btn, .search-bar')) {
+		for (const el of root.querySelectorAll<HTMLElement>('.path li:first-child, .controls, .info-btn, .search-bar, .layers-bar, .timeline')) {
 			const r = el.getBoundingClientRect();
 			if (r.width && r.height) taken.push({ x0: r.left - origin.left - 8, y0: r.top - origin.top - 8, x1: r.right - origin.left + 8, y1: r.bottom - origin.top + 8 });
 		}
@@ -2206,7 +3116,7 @@ export async function startAtlas(root: HTMLElement) {
 			p.c.set = true;
 			taken.push(p.box);
 		}
-		if (rows.length) taken.push({ x0: 0, y0: rows[0].y - 6, x1: vw, y1: vh });
+		if (rows.length) taken.push({ x0: 0, y0: Math.min(...rows.map((p) => p.box.y0)) - 4, x1: vw, y1: vh });
 		// A name keeps to its own part of the map: its middle is never as near to
 		// another region as to the one its area lies in (each taken as its box).
 		// Otherwise, where the regions are small on screen, a name from the east
@@ -2219,7 +3129,7 @@ export async function startAtlas(root: HTMLElement) {
 		/** How far a point is from a box (0 inside it). */
 		const away = (x: number, y: number, r: Rect) => Math.hypot(Math.max(0, r.x0 - x, x - r.x1), Math.max(0, r.y0 - y, y - r.y1));
 		// The continents first, then the areas in them, then the ones nested in those; within each, the largest first.
-		const order = named.filter((c) => !c.span).sort((a, b) => Number(b.land) - Number(a.land) || Number(a.sub) - Number(b.sub) || b.md.m.n - a.md.m.n);
+		const order = named.filter((c) => !c.span).sort((a, b) => a.level - b.level || Number(b.land) - Number(a.land) || b.md.m.n - a.md.m.n);
 		for (const c of order) {
 			const w = c.w;
 			const h = c.h;
@@ -2334,7 +3244,7 @@ export async function startAtlas(root: HTMLElement) {
 			let x1 = p.x1;
 			// (the rule stops short of another name in its row)
 			for (const o of rows) {
-				if (o === p || o.box.y0 > p.box.y1 || o.box.y1 < p.box.y0) continue;
+				if (o === p || o.c.span !== p.c.span || o.box.y0 > p.box.y1 || o.box.y1 < p.box.y0) continue;
 				if (o.box.x0 < p.box.x0 && o.box.x1 + 6 > x0) x0 = o.box.x1 + 6;
 				if (o.box.x1 > p.box.x1 && o.box.x0 - 6 < x1) x1 = o.box.x0 - 6;
 			}
@@ -2541,6 +3451,71 @@ export async function startAtlas(root: HTMLElement) {
 		},
 	);
 
+	// Groups and species pictured only at other times (elsewhere.json.gz):
+	// [label, scientific name, era, first species, count, photo].
+	type Elsewhere = [string | null, string | null, string, number, number, string | null];
+	let elsewhereLoad: Promise<Elsewhere[]> | null = null;
+	async function elsewhereMatches(q: string): Promise<Elsewhere[]> {
+		const needle = q.trim().toLowerCase();
+		if (needle.length < 3) return [];
+		elsewhereLoad ??= fetchText(`${DATA}elsewhere.json.gz`)
+			.then((t) => JSON.parse(t) as Elsewhere[])
+			.catch(() => []);
+		const all = await elsewhereLoad;
+		const scored: [number, Elsewhere][] = [];
+		for (const e of all) {
+			let best = 0;
+			for (const name of [e[0], e[1]]) {
+				if (!name) continue;
+				const n = name.toLowerCase();
+				const sc = n === needle ? 3 : n.startsWith(needle) ? 2 : n.includes(` ${needle}`) ? 1 : 0;
+				if (sc > best) best = sc;
+			}
+			if (best) scored.push([best * 1e7 + Math.min(e[4], 9e6), e]);
+		}
+		scored.sort((x, y) => y[0] - x[0]);
+		return scored.slice(0, 6).map((x) => x[1]);
+	}
+	function elsewhereItem(e: Elsewhere): HTMLLIElement {
+		const era = ERAS.find((x) => x.id === e[2])!;
+		const li = document.createElement('li');
+		li.className = 'search-item elsewhere';
+		li.setAttribute('role', 'option');
+		li.setAttribute('aria-selected', 'false');
+		const chip = document.createElement('i');
+		chip.className = 'chip photo';
+		const photo = e[5] ? (e[5].startsWith('t:') ? `${IMG}t/${e[5].slice(2)}.webp` : e[5]) : null;
+		if (photo) {
+			chip.style.backgroundImage = `url("${photo}")`;
+			chip.style.backgroundSize = 'cover';
+			chip.style.backgroundPosition = 'center';
+		}
+		const metaBox = document.createElement('div');
+		metaBox.className = 'search-meta';
+		const head = document.createElement('div');
+		head.className = 'search-head';
+		const titleEl = document.createElement('span');
+		titleEl.className = 'search-title';
+		if (!e[0]) titleEl.classList.add('sci');
+		titleEl.textContent = e[0] ?? e[1] ?? '';
+		const countEl = document.createElement('span');
+		countEl.className = 'search-count';
+		countEl.textContent = e[4] > 1 ? fmt.format(e[4]) : 'species';
+		head.append(titleEl, countEl);
+		const sub = document.createElement('div');
+		sub.className = 'search-sub';
+		if (e[0] && e[1] && e[1] !== e[0]) {
+			const em = document.createElement('em');
+			em.textContent = e[1];
+			sub.append(em, ' \u00b7 ');
+		}
+		sub.append(`${era.name}, ${era.when.toLowerCase()}`);
+		metaBox.append(head, sub);
+		li.append(chip, metaBox);
+		li.addEventListener('click', () => goToEra(e[2], `${e[3]}:${e[4]}`));
+		return li;
+	}
+
 	function targetOfSearchResult(r: SearchResult): Target {
 		const md = medalByRange.get(`${r.a}:${r.b - r.a}`) ?? null;
 		if (md) return targetOfMedal(md);
@@ -2556,7 +3531,7 @@ export async function startAtlas(root: HTMLElement) {
 	}
 
 	function setSearchActive(idx: number) {
-		const rows = searchList.querySelectorAll<HTMLElement>('.search-item');
+		const rows = searchList.querySelectorAll<HTMLElement>('.search-item:not(.elsewhere)');
 		if (!rows.length) {
 			searchActive = -1;
 			return;
@@ -2612,7 +3587,23 @@ export async function startAtlas(root: HTMLElement) {
 		searchItems = out.results;
 		searchActive = -1;
 		searchList.replaceChildren();
+		// What matches only at other times follows the rest, under its own heading.
+		const far = q.trim() ? await elsewhereMatches(q) : [];
+		if (seq !== searchSeq) return;
+		// (first, when it is what was asked for by name and nothing here is)
+		const needle = q.trim().toLowerCase();
+		const exactly = (names: (string | null)[]) => names.some((n) => n?.toLowerCase() === needle);
+		const farFirst = far.some((e) => exactly([e[0], e[1]])) && !out.results.some((r) => exactly([r.label, r.sci]));
+		const appendFar = () => {
+			if (!far.length) return;
+			const head = document.createElement('li');
+			head.className = 'search-sep';
+			head.textContent = out.results.length && !farFirst ? 'At other times' : 'Not on this map, but at other times';
+			if (farFirst && searchList.firstChild) searchList.prepend(head, ...far.map(elsewhereItem));
+			else searchList.append(head, ...far.map(elsewhereItem));
+		};
 		if (q.trim() && !out.results.length && !out.note) {
+			if (far.length) return appendFar();
 			const li = document.createElement('li');
 			li.className = 'search-empty';
 			li.textContent = 'No matching species or visual features above threshold.';
@@ -2699,6 +3690,7 @@ export async function startAtlas(root: HTMLElement) {
 			li.addEventListener('click', () => openSearchResult(r));
 			searchList.append(li);
 		}
+		appendFar();
 	}
 
 	function openSearch() {
@@ -2751,7 +3743,8 @@ export async function startAtlas(root: HTMLElement) {
 		}
 	});
 	root.addEventListener('pointerdown', (e) => {
-		if (e.target instanceof Element && !e.target.closest('.search')) closeSearch();
+		if (!(e.target instanceof Element)) return;
+		if (!e.target.closest('.search')) closeSearch();
 	});
 
 	// Card carousel interactions (buttons + horizontal touch swipe)
@@ -2900,6 +3893,22 @@ export async function startAtlas(root: HTMLElement) {
 	requestRender();
 	loading.dataset.state = 'done';
 
+	// Arriving from a search on another era's map (`?open=first:count`): open
+	// what was asked for, once the smaller groups' photos are in.
+	{
+		const params = new URLSearchParams(location.search);
+		const asked = /^(\d+):(\d+)$/.exec(params.get('open') ?? '');
+		if (asked) {
+			params.delete('open');
+			const qs = params.toString().replace(/%2C/g, ',');
+			history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
+			void moreLoaded.then(() => {
+				const md = medalByRange.get(`${asked[1]}:${asked[2]}`);
+				if (md) open(targetOfMedal(md));
+			});
+		}
+	}
+
 	// Names in the margin wait for the web font (their sizes depend on it) and
 	// for the smaller groups (whose photos they must not cover).
 	Promise.all([moreLoaded, document.fonts?.ready]).then(() => {
@@ -2918,6 +3927,10 @@ export async function startAtlas(root: HTMLElement) {
 		},
 		get selected() {
 			return selected;
+		},
+		/** the photos of the selection's partners now on the map */
+		get partners() {
+			return partnerDiscs.items.filter((d) => d.alpha > 0.5).map((d) => ({ name: d.name, x: d.sx, y: d.sy, r: d.r }));
 		},
 		flyTo: (v: View) => {
 			cam.flyTo(v, performance.now());
@@ -2949,6 +3962,11 @@ export async function startAtlas(root: HTMLElement) {
 			return edges;
 		},
 		setEdges,
+		/** the map layers that are on (see layers.ts) */
+		get layers() {
+			return [...layersOn];
+		},
+		setLayer,
 		search: (q: string) => searchEngine.search(q),
 	};
 }

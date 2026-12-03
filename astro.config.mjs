@@ -5,7 +5,7 @@ import { join, normalize } from 'node:path';
 import { defineConfig } from 'astro/config';
 
 /**
- * Photos for All Living Things are not part of the site: they live in a
+ * Photos for All That Lives are not part of the site: they live in a
  * storage bucket (see scripts/README.md), and PUBLIC_TOL_IMG_BASE tells the
  * page where. Without that setting the page asks for them at /tol/img/, which
  * this plugin answers from the pipeline's local copy of the bucket, so that

@@ -1,0 +1,128 @@
+# Hand-kept diet edges: what a species regularly eats.
+# Format: eater | food | eats | what is eaten
+#
+# Same format as relations-curated.txt, read by fetch-relations.mjs. Source is
+# always the eater and target the food (type `eats`, category `diet`).
+#
+# Humans: the species people actually eat as a regular part of their food,
+# across the world's cuisines (culturally, not everything people could eat).
+# A product counts toward the species it comes from: milk and cheese toward
+# cattle, eggs toward chickens, honey toward honey bees. 100 edges.
+
+# ── Grains & starchy staples (14) ──
+Homo sapiens | Triticum aestivum | eats | Wheat: bread, noodles, pasta, couscous
+Homo sapiens | Oryza sativa | eats | Rice
+Homo sapiens | Zea mays | eats | Maize: tortillas, polenta, cornmeal, popcorn
+Homo sapiens | Hordeum vulgare | eats | Barley: grain, malt, beer
+Homo sapiens | Avena sativa | eats | Oats: porridge, oatmeal
+Homo sapiens | Secale cereale | eats | Rye: rye bread
+Homo sapiens | Sorghum bicolor | eats | Sorghum: flatbreads and porridge
+Homo sapiens | Cenchrus americanus | eats | Pearl millet
+Homo sapiens | Chenopodium quinoa | eats | Quinoa
+Homo sapiens | Solanum tuberosum | eats | Potato
+Homo sapiens | Ipomoea batatas | eats | Sweet potato
+Homo sapiens | Manihot esculenta | eats | Cassava: tapioca, garri, fufu
+Homo sapiens | Dioscorea rotundata | eats | White Guinea yam
+Homo sapiens | Colocasia esculenta | eats | Taro
+
+# ── Legumes (8) ──
+Homo sapiens | Glycine max | eats | Soybean: tofu, soy milk, soy sauce, miso
+Homo sapiens | Phaseolus vulgaris | eats | Common bean: kidney, black, pinto and green beans
+Homo sapiens | Cicer arietinum | eats | Chickpea: hummus, chana
+Homo sapiens | Lens culinaris | eats | Lentil
+Homo sapiens | Pisum sativum | eats | Pea
+Homo sapiens | Arachis hypogaea | eats | Peanut
+Homo sapiens | Vigna radiata | eats | Mung bean: dal, bean sprouts
+Homo sapiens | Vigna unguiculata | eats | Cowpea: black-eyed peas
+
+# ── Vegetables (16) ──
+Homo sapiens | Solanum lycopersicum | eats | Tomato
+Homo sapiens | Allium cepa | eats | Onion
+Homo sapiens | Allium sativum | eats | Garlic
+Homo sapiens | Daucus carota | eats | Carrot
+Homo sapiens | Brassica oleracea | eats | Cabbage, broccoli, cauliflower, kale
+Homo sapiens | Brassica rapa | eats | Bok choy, napa cabbage, turnip
+Homo sapiens | Lactuca sativa | eats | Lettuce
+Homo sapiens | Spinacia oleracea | eats | Spinach
+Homo sapiens | Cucumis sativus | eats | Cucumber
+Homo sapiens | Capsicum annuum | eats | Bell and chili peppers, paprika
+Homo sapiens | Solanum melongena | eats | Eggplant
+Homo sapiens | Cucurbita pepo | eats | Zucchini, pumpkin
+Homo sapiens | Beta vulgaris | eats | Beetroot, chard, sugar beet
+Homo sapiens | Raphanus sativus | eats | Radish, daikon
+Homo sapiens | Apium graveolens | eats | Celery
+Homo sapiens | Abelmoschus esculentus | eats | Okra
+
+# ── Fruit (16) ──
+Homo sapiens | Malus domestica | eats | Apple
+Homo sapiens | Musa acuminata | eats | Banana and plantain
+Homo sapiens | Citrus sinensis | eats | Orange
+Homo sapiens | Citrus limon | eats | Lemon
+Homo sapiens | Vitis vinifera | eats | Grape: fruit, raisins, wine
+Homo sapiens | Mangifera indica | eats | Mango
+Homo sapiens | Ananas comosus | eats | Pineapple
+Homo sapiens | Citrullus lanatus | eats | Watermelon
+Homo sapiens | Cucumis melo | eats | Melon: cantaloupe, honeydew
+Homo sapiens | Prunus persica | eats | Peach and nectarine
+Homo sapiens | Pyrus communis | eats | Pear
+Homo sapiens | Persea americana | eats | Avocado
+Homo sapiens | Carica papaya | eats | Papaya
+Homo sapiens | Phoenix dactylifera | eats | Date
+Homo sapiens | Olea europaea | eats | Olive and olive oil
+Homo sapiens | Vaccinium corymbosum | eats | Blueberry
+
+# ── Nuts, seeds & oils (6) ──
+Homo sapiens | Cocos nucifera | eats | Coconut: flesh, milk, oil
+Homo sapiens | Prunus dulcis | eats | Almond
+Homo sapiens | Sesamum indicum | eats | Sesame seeds and oil
+Homo sapiens | Helianthus annuus | eats | Sunflower seeds and oil
+Homo sapiens | Elaeis guineensis | eats | Palm oil
+Homo sapiens | Brassica napus | eats | Rapeseed (canola) oil
+
+# ── Sugar, drinks & spices (8) ──
+Homo sapiens | Saccharum officinarum | eats | Sugarcane: sugar, molasses
+Homo sapiens | Coffea arabica | eats | Coffee
+Homo sapiens | Camellia sinensis | eats | Tea
+Homo sapiens | Theobroma cacao | eats | Cocoa and chocolate
+Homo sapiens | Piper nigrum | eats | Black pepper
+Homo sapiens | Zingiber officinale | eats | Ginger
+Homo sapiens | Curcuma longa | eats | Turmeric
+Homo sapiens | Cinnamomum verum | eats | Cinnamon
+
+# ── Mushrooms & seaweeds (4) ──
+Homo sapiens | Agaricus bisporus | eats | Button mushroom, cremini, portobello
+Homo sapiens | Lentinula edodes | eats | Shiitake
+Homo sapiens | Pyropia yezoensis | eats | Nori
+Homo sapiens | Saccharina japonica | eats | Kombu
+
+# ── Livestock & their products (10) ──
+Homo sapiens | Bos taurus | eats | Cattle: beef, milk, butter, cheese
+Homo sapiens | Bos indicus | eats | Zebu: milk, ghee, beef
+Homo sapiens | Sus scrofa | eats | Pig: pork, ham, bacon
+Homo sapiens | Gallus gallus | eats | Chicken and eggs
+Homo sapiens | Ovis aries | eats | Sheep: lamb, mutton, sheep's milk cheese
+Homo sapiens | Capra hircus | eats | Goat: meat, milk, cheese
+Homo sapiens | Bubalus bubalis | eats | Water buffalo: milk, mozzarella, meat
+Homo sapiens | Meleagris gallopavo | eats | Turkey
+Homo sapiens | Anas platyrhynchos | eats | Duck and duck eggs
+Homo sapiens | Apis mellifera | eats | Honey
+
+# ── Fish & seafood (18) ──
+Homo sapiens | Salmo salar | eats | Atlantic salmon
+Homo sapiens | Oncorhynchus mykiss | eats | Rainbow trout
+Homo sapiens | Thunnus albacares | eats | Yellowfin tuna
+Homo sapiens | Katsuwonus pelamis | eats | Skipjack tuna: canned tuna, katsuobushi
+Homo sapiens | Gadus morhua | eats | Atlantic cod
+Homo sapiens | Gadus chalcogrammus | eats | Alaska pollock: fish fingers, surimi
+Homo sapiens | Oreochromis niloticus | eats | Nile tilapia
+Homo sapiens | Cyprinus carpio | eats | Common carp
+Homo sapiens | Hypophthalmichthys molitrix | eats | Silver carp
+Homo sapiens | Pangasianodon hypophthalmus | eats | Pangasius (striped catfish)
+Homo sapiens | Clupea harengus | eats | Atlantic herring
+Homo sapiens | Sardina pilchardus | eats | European sardine
+Homo sapiens | Scomber scombrus | eats | Atlantic mackerel
+Homo sapiens | Penaeus vannamei | eats | Whiteleg shrimp
+Homo sapiens | Magallana gigas | eats | Pacific oyster
+Homo sapiens | Mytilus edulis | eats | Blue mussel
+Homo sapiens | Ruditapes philippinarum | eats | Manila clam
+Homo sapiens | Octopus vulgaris | eats | Common octopus

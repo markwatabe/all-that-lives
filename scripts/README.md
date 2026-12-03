@@ -8,7 +8,8 @@ runtime, and too big to commit).
 ## How the map works
 
 Every species is one hexagonal cell. Species are ordered by walking the tree
-(largest branch first) and laid along a Gosper curve, a space-filling curve on
+(largest branch first, except inside Animals where simpler lineages come first
+and the branch toward Humans last) and laid along a Gosper curve, a space-filling curve on
 the hexagonal lattice. Any stretch of that curve is a compact patch, so every
 clade, at every depth, is one contiguous territory whose area is its species
 count.
@@ -52,13 +53,15 @@ span more than one landmass: all life, Complex-celled life, Opisthokonta
 relatives).
 
 Names are written on the map, and stay there at every zoom. Each region has
-its name beneath its land, the three in one row under the line they stand on.
-The major areas (marked `outside` in `curated.txt`) have theirs in the water
-beside them, joined to their photos by a line. A landmass that is named is not
-pictured as well: the regions have no photo on the map, and nor has a whole
-continent marked `outside` (Animals, Plants, Fungi, the kelps' continent). Its
-name's line runs to its coast, and the photos begin with the groups inside it.
-Its own photo still heads its card and its step of the trail.
+its name beneath its land, the three in one row under the line they stand on;
+continents marked `span` in `curated.txt` (Animals) sit on their own spanning
+rule directly above that row. The major areas (marked `outside` in `curated.txt`)
+have theirs in the water beside them, joined to their photos by a line. A landmass
+that is named is not pictured as well: the regions have no photo on the map, and
+nor has a whole continent marked `span` or `outside` (Animals, Plants, Fungi, the
+kelps' continent). For an `outside` continent, its name's line runs to its coast,
+and the photos begin with the groups inside it. Its own photo still heads its card
+and its step of the trail.
 
 Each photo group gets a disc inside its territory and a zoom level at which the
 disc appears. From that zoom on the disc is clear of every other disc, so
@@ -107,7 +110,17 @@ node scripts/sheets.mjs collage             # every collage, beside the photos a
 # 3b. Compute CLIP image embeddings, calibrate visual-word thresholds, and aggregate per-entry supersets.
 node --max-old-space-size=8192 scripts/embed-images.mjs
 
-# 4. Bake the map: cell colours, borders, clade tables, species names, photo positions, search index & embeddings.
+# 3c. Harvest symbiotic & parasitic species relationships from open sources (GloBI, Web of Life, Wikidata) + curated lists, and diets.
+node --max-old-space-size=8192 scripts/fetch-relations.mjs
+
+# 3d. Gather what is known of when species lived: fossils (PBDB), extinctions (Open Tree Taxonomy, Wikidata).
+node --max-old-space-size=8192 scripts/fetch-time.mjs
+
+# 3e. Photos for the maps of the past: the Wikipedia lead image of each fossil group and species.
+node --max-old-space-size=8192 scripts/fetch-fossil-photos.mjs
+
+# 4. Bake the maps (today's and each of the past): cell colours, borders, clade tables, species names and dates,
+#    photo positions, search index & embeddings, relationships. --era=<id> bakes just one.
 node --max-old-space-size=8192 scripts/build-atlas.mjs
 
 # 5. Push the photos to the storage bucket (see "Where the photos live").
@@ -115,9 +128,9 @@ node scripts/upload.mjs --dry-run
 ```
 
 Steps 1 to 3 only need re-running when the photo choices change (step 3 alone
-when only a close-up in `details.txt` has). Step 4 takes a few seconds and must
-follow any change to `curated.txt`, `lib/color.mjs` or the photos. Step 5
-follows any run of step 3.
+when only a close-up in `details.txt` has). Step 4 takes about a minute for all
+four maps and must follow any change to `curated.txt`, `lib/color.mjs`, the
+photos, `time-curated.txt` or `clade-ages.txt`. Step 5 follows any run of step 3.
 
 Step 3 writes the photo it used for each group into `picks.txt`, so a choice
 stays put even if a later search returns different results. After changing a
@@ -128,7 +141,7 @@ result.
 
 | File | What it is |
 | --- | --- |
-| `curated.txt` | The ~330 major groups that get a hand-picked photo: tree node, everyday label, image search terms, an `outside` mark on the few whose names are written on the map, and a `continents` mark on Complex-celled life, whose groups are the map's continents. The order of its first three lines (Bacteria, Archaea, Complex-celled life) is the order of the map's regions, west to east. |
+| `curated.txt` | The ~330 major groups that get a hand-picked photo: tree node, everyday label, image search terms, an `outside` mark on the major areas named in the water beside them, a `span` mark on a continent named on a spanning rule beneath its land (Animals), and a `continents` mark on Complex-celled life, whose groups are the map's continents. The order of its first three lines (Bacteria, Archaea, Complex-celled life) is the order of the map's regions, west to east. |
 | `picks.txt` | The Commons file(s) (and optional crop) used for each of those groups: the first search result unless chosen with `pick.mjs`. Multiple photos can be `;`-separated (`File:Cover.jpg ; File:Second.jpg`); the first is always the cover photo. |
 | `details.txt` | Kept by hand. Where the pattern is in a group's photo: the close-up used when the group is a piece of a larger group's collage. See "Collages". |
 | `longtail-skip.txt` | Kept by hand. Commons files that are some smaller group's Wikidata lead image but not a usable portrait of it (line drawings, diagrams, a museum label), found on the review sheets: groups that would use one get no photo. Also, marked `keep`, good photos that the automatic check would otherwise leave out. |
@@ -139,7 +152,16 @@ result.
 | `.cache/` | API responses, downloaded source images, contact sheets. Safe to delete. |
 | `bucket/tol/img/` | Output of step 3, and the local mirror of the storage bucket (not in git): `hero/*.webp` (384 px: a crop of the group's photo, or its collage) and `atlas-N.webp` (128 px thumbnails of the same) for the curated groups, `t/<ott id>.webp` (160 px tiles) for the long tail. |
 | `upload.mjs`, `lib/s3.mjs` | Step 5: make the storage bucket match `bucket/`. The small S3 client signs its own requests, so nothing needs installing. |
-| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, photo positions, the zoom each photo appears at, and credits. |
+| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, species' dates (`ages/`) and clades' (`clade-ages.bin.gz`), photo positions, the zoom each photo appears at, credits, and `relations.bin.gz`. Today's map is here; each map of the past is the same set of files in `era/<id>/`. |
+| `relations.schema.json` | JSON Schema defining the canonical species-to-species relationship dataset (`scripts/relations.json.gz`). |
+| `relations-curated.txt` | Hand-kept landmark symbiotic and parasitic species pairs merged into the harvested relationship dataset. |
+| `relations-diet.txt` | Hand-kept diet edges (eater → food, type `eats`), starting with 100 species humans regularly eat. |
+| `relations.json.gz` | Canonical gzipped relationship records keyed by Open Tree OTT IDs and accepted species names, harvested by `fetch-relations.mjs`. |
+| `time.json.gz` | Written by step 3d: the fossil species and groups to add to the tree, and what is known of the extinction and first fossils of species already on it. See "Time". |
+| `time-curated.txt` | Kept by hand. Dates that win over the sources: famous extinctions (the dodo in 1662, the last mammoths 4,000 years ago) and species that began recently, mostly domesticated ones. |
+| `clade-ages.txt` | Kept by hand. Crown ages of about a hundred major groups (Mammals 180 million years, Flowering plants 200), the anchors of the dating model. |
+| `fossil-photos.json` | Written by step 3e: the Wikipedia lead image, its licence and author, of each fossil group and species on a map of the past. |
+| `lib/time.mjs` | Which species are extinct, the dating model, and the tree as it stood at a moment in the past. |
 | `lib/continents.mjs` | Chooses each continent's stretch of the curve and its place on the map (see above). |
 | `src/atlas/shared/` | Code the build and the page both run: the curve layout (given where each landmass lies), and the rules for how large a photo is drawn. |
 
@@ -270,9 +292,148 @@ address without it.
 The upload has been checked against Amazon's published signing examples and
 against a local stand-in for a bucket, not yet against a real one.
 
-Two things still come from outside when a card opens: a larger copy of a
-long-tail photo (the tile shows until it arrives), and the photo of a single
-species, which the page asks Wikipedia for.
+Three things still come from outside: when a card opens, a larger copy of a
+long-tail photo (the tile shows until it arrives) and the photo of a single
+species, which the page asks Wikipedia for; and while something is selected,
+the photos of the species it is linked to (see "Relationships" below).
+
+## Relationships (symbiosis, parasitism and diet)
+
+Step 3c (`scripts/fetch-relations.mjs`) builds `scripts/relations.json.gz`
+conforming to `scripts/relations.schema.json` from open ecological databases
+(**Global Biotic Interactions (GloBI)**, **Web of Life**, and **Wikidata** via
+P2975/P9157) plus hand-kept landmark pairs in `relations-curated.txt` and diets
+in `relations-diet.txt`. Only
+species-level taxa (leaves, species nodes whose leaves are subspecies, and
+strain-bucketed bacteria) are resolved so edges connect real species cells
+rather than collapsing entire genera onto a single cell.
+
+Relationships are grouped into three categories (`symbiosis`, `parasitism` and
+`diet`) with 13 typed subtypes mapped to OBO Relations Ontology terms
+(`mutualism`, `endosymbiosis`, `mycorrhiza`, `lichen`, `commensalism`,
+`epibiosis`; `parasitism`, `endoparasitism`, `ectoparasitism`,
+`parasitoidism`, `phytoparasitism`, `pathogen`; and `eats`). For directed
+types, `source` is normalized to the symbiont/fungus/epiphyte/parasite/pathogen
+or eater and `target` to the host (or photobiont for lichens) or food. Records
+that name a human as the parasite or pathogen of another species are dropped:
+in the harvested databases they are the reverse relation mislabelled. Step 4
+(`build-atlas.mjs`) packs the dataset into `public/tol/data/relations.bin.gz`
+(`TOLR` v2 binary format via `src/atlas/shared/relations.js`: a header with the
+count of each category, then the edges partitioned by category).
+
+The diet file is kept by hand because the databases record what a species
+*can* eat, not what it does as a matter of course. For humans it lists the
+species people regularly eat across the world's cuisines (culturally, not
+theoretically); a product counts toward the species it comes from (milk and
+cheese toward cattle, eggs toward chickens, honey toward honey bees). Its lines
+use the same `source | target | type | note` format as `relations-curated.txt`.
+
+On the map, relationships are drawn by two layers, switched on and off from
+the bar at the top of the page (the list of layers, and which are on at first,
+is `src/atlas/layers.ts`; the choice is remembered, and `?layers=` in the
+address sets it outright). **Symbiosis web**, off at first, draws every
+symbiotic link across the map. **Relationships**, on at first, draws those of
+whatever is selected and nothing else (the symbiosis web steps aside while it
+does): every
+edge with an end in the selection, up to the strongest 4,000. Each is a ribbon
+from source to target, widest where it starts and tapering to a point where it
+arrives: parasites and pathogens red, pointing in at their host; food green,
+running out from the eater; symbiotic partners in the symbiosis layer's
+colours. Each partner gets a beacon, and the card lists partners by role with
+counts.
+
+While something with relationships is selected, the map's photos are its
+partners' instead of the usual ones (only the selection's own photo stays).
+Species have no photos here, so the page asks Wikipedia for each partner's
+lead image (`prop=pageimages`, up to 50 names a request; a strain or subspecies
+is looked up as its species, and each species is shown once). It asks for the
+first 40 partners on selecting, taking the kinds of link in turn (food,
+parasites, ...) and spreading equally strong links across the map, then, each
+time the view comes to rest, for the partners on screen that have room for a
+photo, so zooming in brings out more. Each photo sits on its partner's cell
+with a rim in the colour of their link, and clicking one selects that species.
+If Wikipedia has nothing, the usual photos stay.
+
+## Time
+
+The map can show four moments (`src/atlas/shared/eras.js`): now, the Ice Age
+50,000 years ago, the last day of the dinosaurs 66 million years ago, and the
+Cambrian seas 508 million years ago. Each is a map of its own, baked by step 4
+from the same tree cut down to the species alive at that moment: today's into
+`public/tol/data/`, the others into `public/tol/data/era/<id>/`. The page picks
+one with `?era=` and moves between them from the timeline along its bottom, a
+log scale of years ago with now at its right end.
+
+**Which species are extinct.** Step 3d (`fetch-time.mjs`) gathers three
+sources, and step 4 weighs them (`lib/time.mjs`), so that the rules can change
+without fetching again:
+
+- The **Paleobiology Database** (PBDB) lists ~199,000 accepted extinct species,
+  with the ages of their oldest and youngest fossils, and its own
+  classification of each. About 7,700 are already on the tree (the synthesis
+  takes fossils from published phylogenies: amber insects, early primates,
+  dinosaurs).
+- The **Open Tree Taxonomy** 3.7.3 flags about a thousand of the tree's species
+  extinct. Its synonyms tie PBDB's names to the tree's (PBDB's *Homo
+  neanderthalensis* is the tree's *Homo sapiens neanderthalensis*).
+- **Wikidata** gives the IUCN Red List status of ~153,000 species, and
+  extinction dates (P8556). The ~1,000 species the Red List calls Extinct are
+  those that died out since 1500.
+
+A species on the tree is extinct when Wikidata says so; or when the taxonomy
+flags it, or PBDB has fossils of it that end before the present, and neither
+PBDB nor Wikidata says it is alive (the Tasmanian devil is flagged extinct by
+the taxonomy, and is not). A PBDB "extinct" species whose fossils reach the
+present, with nothing else to say so, is taken to be alive: PBDB marks some
+living species extinct (a chiton, a deep-sea coral) for want of a record. Of
+the tree's 2.39 million species, about 6,300 are extinct, and today's map
+leaves them out. `time-curated.txt` wins over all of this.
+
+**Fossils the tree lacks.** Every other PBDB extinct species with a dated
+fossil (~155,000) is added beside its relatives: PBDB's classification is
+followed up from its genus until a group the tree has, by name, and the
+groups in between are added as new ones (Smilodon under the tree's Felidae,
+by way of Machairodontinae; the trilobites as a new branch of the
+arthropods). A name only counts as the tree's group when the tree's groups for
+the next few names above it in PBDB contain it, which keeps a beetle genus
+from landing on a fern of the same name. Extinct species from Wikidata that
+neither has go under their genus.
+
+**When each species began and ended.** An extinct species ended at its
+recorded date (Wikidata, or `time-curated.txt`), or else at the youngest
+fossil's age; one known only to have died out since 1500 is drawn as alive
+until then. A species with fossils began at its oldest fossil if extinct, and
+no later than it if alive. For the rest, nearly every living species, the
+beginning is an estimate:
+
+1. Every group is dated. The ~100 groups of `clade-ages.txt` take their crown
+   ages from the literature; every group is at least as old as its oldest
+   fossil (PBDB's first appearance of the group, or of any species in it); and
+   every other group is placed between the nearest dated group above it and a
+   typical species, on a log scale, by its height: how many branchings lie
+   below it, a polytomy of k counting as the log2(k) it would take to resolve.
+2. A species began where it split from its nearest relatives: the age of the
+   first group above it that branches, taken as it would be once resolved if
+   that is a polytomy, and capped (20 million years for complex cells, 50 for
+   bacteria and archaea), since no species is known to be older without a
+   fossil to say so. A typical species is 2 million years old for complex
+   cells and 10 for bacteria and archaea, whose named species differ by about
+   5% of their genomes.
+
+So most living species began between two and twenty million years ago, and a
+handful (domesticated animals and crops, and our own species) are dated by
+hand to the last few thousand. A map of the past shows the species whose
+beginning is before its moment and whose end (its youngest fossil, at the
+latest) is after it. Its microbes are mostly missing: they leave few fossils,
+and no estimate puts a living microbe's species back 66 million years.
+
+**On the page.** A card gives the dates of a species and says what they rest
+on (`ages/N.bin.gz`, one chunk per chunk of names: two uint16 on a log scale
+of years ago, and a byte of `AGE_KIND` flags), and the age of a group
+(`clade-ages.bin.gz`). The maps of the past picture their fossil groups and
+species by the lead image of their Wikipedia article (step 3e,
+`fossil-photos.json`; only freely licensed images, and none that is a map, a
+diagram or a silhouette), loaded from Wikimedia like the long tail's tiles.
 
 ## Wikimedia rate limits
 

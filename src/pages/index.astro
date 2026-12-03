@@ -1,7 +1,9 @@
 ---
 import BaseHead from '../components/BaseHead.astro';
+import { LAYERS } from '../atlas/layers';
+import { ERAS, TIMELINE_BANDS, TIMELINE_TICKS, timelineX } from '../atlas/shared/eras.js';
 
-const title = 'All Living Things';
+const title = 'All That Lives';
 // Photos are served from a storage bucket, not from this site. Unset, the page
 // asks for them at /tol/img/, which only a development machine answers.
 const photos: string | undefined = import.meta.env.PUBLIC_TOL_IMG_BASE || undefined;
@@ -9,6 +11,17 @@ const photosOrigin = photos && /^https?:\/\//.test(photos) ? new URL(photos).ori
 if (import.meta.env.PROD && !photos) {
 	console.warn('[atlas] PUBLIC_TOL_IMG_BASE is not set: the deployed map will have no photographs.');
 }
+/** A place on the timeline as a CSS length. */
+const at = (x: number) => `${(x * 100).toFixed(2)}%`;
+// Two stops close together on a narrow timeline set their names on either side
+// of their dots, the older to the left, rather than over each other.
+const stopX = ERAS.map((e) => timelineX(e.at));
+const alignOf = (k: number) => {
+	const near = (j: number) => j >= 0 && j < ERAS.length && Math.abs(stopX[j] - stopX[k]) < 0.15;
+	const older = ERAS.findIndex((_, j) => near(j) && stopX[j] < stopX[k]);
+	const younger = ERAS.findIndex((_, j) => near(j) && stopX[j] > stopX[k]);
+	return younger >= 0 ? 'end' : older >= 0 ? 'start' : 'mid';
+};
 const description =
 	'An interactive map of the 2.4 million species and subspecies in the Open Tree of Life: one cell each, grouped into territories by ancestry, with photographs in place of names.';
 ---
@@ -60,6 +73,8 @@ const description =
 					<div class="card-body">
 						<p class="card-title"></p>
 						<p class="card-sub"></p>
+						<p class="card-time" hidden></p>
+						<div class="card-relations" hidden></div>
 						<div class="card-credit"></div>
 					</div>
 				</article>
@@ -132,7 +147,7 @@ const description =
 						><path d="M2.5 8h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg
 					>
 				</button>
-				<button type="button" data-act="home" aria-label="Show all living things" title="Show all living things">
+				<button type="button" data-act="home" aria-label="Show all that lives" title="Show all that lives">
 					<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
 						><path
 							d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"
@@ -145,6 +160,61 @@ const description =
 				</button>
 			</div>
 
+			<!-- Layers drawn over the map, each switched on or off here (the list is in src/atlas/layers.ts). -->
+			<div class="layers">
+				<div class="layers-bar" role="group" aria-label="Map layers">
+					<span class="layers-label" aria-hidden="true">Layers</span>
+					{
+						LAYERS.map((l) => (
+							<button type="button" class="layer-chip" data-layer={l.id} role="switch" aria-checked={l.on ? 'true' : 'false'} title={l.title}>
+								<i class="layer-dot" style={`--dot:${l.dot}`} aria-hidden="true" />
+								{l.label}
+							</button>
+						))
+					}
+				</div>
+				{
+					LAYERS.map((l) => (
+						<div class="layer-legend" data-legend={l.id} hidden>
+							{l.legend.map((k) => (
+								<span>
+									<i style={`--sw:${k.color}`} />
+									{k.label}
+								</span>
+							))}
+						</div>
+					))
+				}
+			</div>
+
+			<!-- The map at other moments: a log scale of years ago, now at the right (the moments are in src/atlas/shared/eras.js). -->
+			<nav class="timeline" aria-label="The map at other moments in time">
+				<div class="tl-readout" aria-live="polite">
+					<p class="tl-name">Now</p>
+					<p class="tl-when">&nbsp;</p>
+				</div>
+				<div class="tl-track">
+					<div class="tl-bands" aria-hidden="true">
+						{TIMELINE_BANDS.map(([from, to, name]) => <i style={`left:${at(timelineX(from as number))};right:${at(1 - timelineX(to as number))}`} title={name as string} />)}
+					</div>
+					{
+						TIMELINE_TICKS.map(([years, label], k) => (
+							<span class:list={['tl-tick', { minor: k % 2 === 1 && k < TIMELINE_TICKS.length - 1 }]} style={`left:${at(timelineX((years as number) / 1e6))}`} aria-hidden="true">
+								{label}
+							</span>
+						))
+					}
+					{
+						ERAS.map((e, k) => (
+							<button type="button" class="tl-stop" data-era={e.id} data-align={alignOf(k)} style={`left:${at(timelineX(e.at))}`} title={`${e.name} · ${e.when}`} aria-label={`${e.name}, ${e.when}`}>
+								<span class="tl-dot" aria-hidden="true" />
+								<span class="tl-label">{e.short}</span>
+							</button>
+						))
+					}
+				</div>
+			</nav>
+
 			<button type="button" class="info-btn" data-act="info" aria-label="About this map" title="About this map">i</button>
 
 			<aside class="panel" hidden>
@@ -153,9 +223,9 @@ const description =
 						><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg
 					>
 				</button>
-				<p class="panel-title">All Living Things</p>
+				<p class="panel-title">All That Lives</p>
 				<p>
-					Every cell is one tip of the tree of life: 2,385,875 of them. They are laid out in the order of the tree, so
+					Every cell is one tip of the tree of life: <span data-species-count>2,379,527</span> of them. They are laid out in the order of the tree, so
 					every group, at every scale, is a single territory whose size is the number of species in it. The largest
 					divisions are continents, with water between them, and they stand in a row with the simplest life in the
 					west. First bacteria, then archaea; east of the open ocean is all complex-celled life, its many small
@@ -169,11 +239,19 @@ const description =
 					largest groups are pictured by a collage: close-ups of pattern from the photographs of the groups inside
 					them, the largest in the middle. The shape in the middle tells how deeply a group is nested: a hexagon at
 					the top, a pentagon for a group inside one of those, a square for a group inside two. Every other group
-					has one photograph of one of its members. The name Humans, in the animals' north, marks where we are.
+					has one photograph of one of its members. The name Humans, on the animals' eastern shore, marks where we are.
 				</p>
 				<p class="panel-note">
 					About nine tips in ten are named species; the rest are subspecies, strains and forms still awaiting a name,
 					and the counts shown include them.
+				</p>
+				<p>
+					The timeline along the bottom shows the map as it was at three moments in the past, each a map of its own:
+					the Ice Age 50,000 years ago, the last day of the dinosaurs 66 million years ago, and the Cambrian seas
+					508 million years ago. Today's map leaves out every species known to be extinct; the maps of the past bring
+					back those alive then, from the fossil record of the Paleobiology Database, and leave out those yet to
+					appear. When a living species began is mostly an estimate, from where it sits in the tree and the ages of
+					the groups around it; a card says which dates come from fossils or the historical record.
 				</p>
 				<p>
 					Scroll or pinch to zoom and drag to move. Click a photograph, a name or a territory to see what it is, and
@@ -324,13 +402,13 @@ const description =
 		will-change: transform;
 		/* (its box has no width to fill, so say how wide a line may run) */
 		width: max-content;
-		max-width: 138px;
+		max-width: 136px;
 		padding: 0;
 		border: 0;
 		background: none;
 		color: rgba(239, 234, 224, 0.9);
-		font-size: 12.5px;
-		font-weight: 600;
+		font-size: 12px;
+		font-weight: 550;
 		letter-spacing: 0.015em;
 		line-height: 1.2;
 		text-wrap: balance;
@@ -344,10 +422,32 @@ const description =
 	.atlas .callout[hidden] {
 		display: none;
 	}
-	.atlas .callout.sub {
+	.atlas .callout.h1 {
+		color: rgba(239, 234, 224, 0.96);
+		font-size: 16px;
+		font-weight: 650;
+		letter-spacing: 0.055em;
+	}
+	.atlas .callout.h2 {
+		max-width: 160px;
+		color: rgba(239, 234, 224, 0.88);
+		font-size: 13.75px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+	}
+	.atlas .callout.h3 {
+		max-width: 136px;
+		color: rgba(239, 234, 224, 0.78);
+		font-size: 12px;
+		font-weight: 550;
+		letter-spacing: 0.015em;
+	}
+	.atlas .callout.h4 {
+		max-width: 124px;
 		color: rgba(239, 234, 224, 0.62);
-		font-size: 11.5px;
+		font-size: 10.75px;
 		font-weight: 500;
+		letter-spacing: 0.01em;
 	}
 	.atlas .callout.left {
 		text-align: left;
@@ -357,11 +457,6 @@ const description =
 	}
 	.atlas .callout.mid {
 		text-align: center;
-	}
-	/* (a continent's name, and a region's on the rule beneath its land: spaced out, as names of land are) */
-	.atlas .callout.land,
-	.atlas .callout.span {
-		letter-spacing: 0.05em;
 	}
 	.atlas .callout.span {
 		max-width: none;
@@ -384,7 +479,7 @@ const description =
 		width: max-content;
 		max-width: 252px;
 		/* stops short of the map controls below it */
-		max-height: calc(100% - 226px);
+		max-height: calc(100% - 274px);
 		padding: 6px;
 		overflow: hidden auto;
 		border: 1px solid var(--hair);
@@ -578,6 +673,168 @@ const description =
 		font-variant-numeric: tabular-nums;
 	}
 
+	/* ── the timeline along the bottom ── */
+	.atlas .timeline {
+		--tl-axis: 27px;
+		position: absolute;
+		bottom: 14px;
+		left: 50%;
+		z-index: 1;
+		display: flex;
+		align-items: stretch;
+		width: min(1000px, calc(100vw - 132px));
+		height: 50px;
+		border: 1px solid var(--hair);
+		border-radius: 16px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+		box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+		transform: translateX(-50%);
+		transition: opacity 0.2s ease;
+	}
+	.atlas .tl-readout {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		justify-content: center;
+		width: 182px;
+		padding: 0 14px 0 15px;
+		border-right: 1px solid var(--hair);
+		white-space: nowrap;
+	}
+	.atlas .tl-name {
+		overflow: hidden;
+		font-family: var(--font-body);
+		font-size: 14px;
+		text-overflow: ellipsis;
+	}
+	.atlas .tl-when {
+		color: var(--ink-soft);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+	.atlas .tl-track {
+		position: relative;
+		flex: 1;
+		margin: 0 30px 0 22px;
+	}
+	/* the great divisions of time, as the axis itself */
+	.atlas .tl-bands i {
+		position: absolute;
+		top: calc(var(--tl-axis) - 1.5px);
+		height: 3px;
+		border-radius: 2px;
+	}
+	.atlas .tl-bands i:nth-child(1) {
+		background: rgba(167, 175, 192, 0.32);
+	}
+	.atlas .tl-bands i:nth-child(2) {
+		background: rgba(110, 196, 214, 0.5);
+	}
+	.atlas .tl-bands i:nth-child(3) {
+		background: rgba(140, 205, 120, 0.5);
+	}
+	.atlas .tl-bands i:nth-child(4) {
+		background: rgba(243, 201, 105, 0.48);
+	}
+	.atlas .tl-tick {
+		position: absolute;
+		top: calc(var(--tl-axis) + 6px);
+		color: rgba(167, 175, 192, 0.75);
+		font-size: 9.5px;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		transform: translateX(-50%);
+		pointer-events: none;
+	}
+	.atlas .tl-tick::before {
+		position: absolute;
+		top: -8px;
+		left: 50%;
+		width: 1px;
+		height: 5px;
+		background: rgba(167, 175, 192, 0.45);
+		content: '';
+	}
+	/* (the last mark carries the unit, set to the right of its tick) */
+	.atlas .tl-tick:last-of-type {
+		transform: translateX(-4px);
+	}
+	.atlas .tl-tick:last-of-type::before {
+		left: 4px;
+	}
+	.atlas .tl-stop {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 64px;
+		margin-left: -32px;
+		padding: 5px 0 0;
+		border: 0;
+		background: none;
+		color: var(--ink-soft);
+		font-size: 10.5px;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.atlas .tl-label {
+		white-space: nowrap;
+		transition: color 0.15s ease;
+	}
+	.atlas .tl-dot {
+		position: absolute;
+		top: calc(var(--tl-axis) - 5px);
+		width: 10px;
+		height: 10px;
+		border: 1.5px solid rgba(239, 234, 224, 0.75);
+		border-radius: 50%;
+		background: #0d121e;
+		transition:
+			transform 0.15s ease,
+			background 0.15s ease;
+	}
+	.atlas .tl-stop:hover .tl-label,
+	.atlas .tl-stop:focus-visible .tl-label {
+		color: var(--ink);
+	}
+	.atlas .tl-stop:hover .tl-dot {
+		transform: scale(1.25);
+	}
+	.atlas .tl-stop[aria-current='true'] {
+		color: var(--ink);
+		cursor: default;
+	}
+	.atlas .tl-stop[aria-current='true'] .tl-dot {
+		border-color: #f3c969;
+		background: #f3c969;
+		box-shadow: 0 0 0 4px rgba(243, 201, 105, 0.18);
+	}
+	.atlas[data-leaving] canvas,
+	.atlas[data-leaving] .callouts {
+		opacity: 0;
+		transition: opacity 0.2s ease;
+	}
+	@media (max-width: 900px) {
+		.atlas .tl-readout {
+			width: 138px;
+			padding: 0 10px 0 12px;
+		}
+		.atlas .tl-stop[data-align='end'] .tl-label {
+			transform: translateX(calc(-50% + 6px));
+		}
+		.atlas .tl-stop[data-align='start'] .tl-label {
+			transform: translateX(calc(50% - 6px));
+		}
+		.atlas .tl-tick.minor {
+			display: none;
+		}
+	}
+
 	/* ── controls ── */
 	.atlas .controls {
 		position: absolute;
@@ -608,6 +865,118 @@ const description =
 	/* how photo edges are drawn: set a little apart from the zoom buttons, showing the style in use */
 	.atlas .controls .edges {
 		margin-bottom: 8px;
+	}
+	/* ── layers: a bar of switches at the top, between the trail and the search ── */
+	.atlas .layers {
+		position: absolute;
+		top: 12px;
+		right: calc(26px + min(332px, 100vw - 292px));
+		left: 276px;
+		z-index: 2;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		pointer-events: none;
+	}
+	/* (too narrow between the trail and the search: under the search instead) */
+	@media (min-width: 641px) and (max-width: 920px) {
+		.atlas .layers {
+			top: 58px;
+			right: 14px;
+			left: auto;
+			align-items: flex-end;
+		}
+	}
+	.atlas .layers-bar {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 38px;
+		padding: 0 4px 0 13px;
+		border: 1px solid var(--hair);
+		border-radius: 999px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+		box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+		pointer-events: auto;
+	}
+	.atlas .layers-label {
+		margin-right: 5px;
+		color: var(--ink-soft);
+		font-size: 10.5px;
+		font-weight: 650;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+	.atlas .layer-chip {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 30px;
+		padding: 0 12px 0 10px;
+		border: 1px solid transparent;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--ink-soft);
+		font-size: 12.5px;
+		font-weight: 600;
+		white-space: nowrap;
+		transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+	}
+	.atlas .layer-chip:hover {
+		background: rgba(255, 255, 255, 0.045);
+		color: #cfd4de;
+	}
+	.atlas .layer-chip[aria-checked='true'] {
+		border-color: rgba(255, 255, 255, 0.22);
+		background: rgba(255, 255, 255, 0.13);
+		color: #f5f1e8;
+	}
+	.atlas .layer-dot {
+		flex: none;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--dot);
+		opacity: 0.4;
+		transition: opacity 0.15s ease, box-shadow 0.15s ease;
+	}
+	.atlas .layer-chip[aria-checked='true'] .layer-dot {
+		opacity: 1;
+		box-shadow: 0 0 8px rgba(255, 255, 255, 0.28);
+	}
+	.atlas .layer-legend {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px 12px;
+		max-width: 100%;
+		padding: 5px 12px;
+		border: 1px solid var(--hair);
+		border-radius: 999px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+		color: var(--ink-soft);
+		font-size: 11px;
+	}
+	.atlas .layer-legend span {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+	}
+	.atlas .layer-legend i {
+		flex: none;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--sw);
+	}
+	.atlas .tip span.tip-layer {
+		color: #8be9b5;
 	}
 	.atlas[data-edges='web'] .edges .by-depth,
 	.atlas:not([data-edges='web']) .edges .as-web {
@@ -640,7 +1009,9 @@ const description =
 	.atlas .card-match-jump[hidden],
 	.atlas .search-drop[hidden],
 	.atlas .search-clear[hidden],
-	.atlas .search-status[hidden] {
+	.atlas .search-status[hidden],
+	.atlas .layer-legend[hidden],
+	.atlas .card-relations[hidden] {
 		display: none;
 	}
 	.atlas .card-photo {
@@ -746,10 +1117,113 @@ const description =
 		font-size: 12.5px;
 		font-variant-numeric: tabular-nums;
 	}
+	.atlas .card-time {
+		margin-top: 3px;
+		color: #d9c9a3;
+		font-size: 12px;
+		line-height: 1.35;
+	}
 	.atlas .card-sub em {
 		color: #cfc9bb;
 		font-family: var(--font-body);
 		font-size: 1.08em;
+	}
+	.atlas .card-relations {
+		margin-top: 9px;
+		padding-top: 8px;
+		border-top: 1px solid rgba(255, 255, 255, 0.09);
+	}
+	.atlas .rel-heading {
+		margin-bottom: 5px;
+		color: var(--ink-soft);
+		font-size: 10.5px;
+		font-weight: 650;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	.atlas .rel-groups {
+		max-height: 220px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.atlas .rel-group-head {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 7px 0 4px;
+		color: #d9d3c6;
+		font-size: 11.5px;
+		font-weight: 600;
+	}
+	.atlas .rel-group-head:first-child {
+		margin-top: 0;
+	}
+	.atlas .rel-count {
+		margin-left: auto;
+		color: var(--ink-soft);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+	}
+	.atlas .rel-list {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.atlas .rel-more {
+		padding: 1px 7px 2px;
+		color: var(--ink-soft);
+		font-size: 10.5px;
+	}
+	.atlas .rel-item {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		width: 100%;
+		padding: 5px 7px;
+		border: 1px solid rgba(255, 255, 255, 0.07);
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.03);
+		text-align: left;
+		transition: background 0.14s ease, border-color 0.14s ease;
+	}
+	.atlas .rel-item:hover {
+		border-color: rgba(255, 255, 255, 0.2);
+		background: rgba(255, 255, 255, 0.08);
+	}
+	.atlas .rel-kind {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--ink-soft);
+		font-size: 10.5px;
+	}
+	.atlas .rel-dot {
+		flex: none;
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+	}
+	/* the colours the map draws each kind of link in */
+	.atlas .rel-dot.food,
+	.atlas .rel-dot.eater {
+		background: #61e04d;
+	}
+	.atlas .rel-dot.parasite,
+	.atlas .rel-dot.host {
+		background: #fa4a42;
+	}
+	.atlas .rel-dot.partner {
+		background: #6ee7a8;
+	}
+	.atlas .rel-partner {
+		color: #f0ece2;
+		font-family: var(--font-body);
+		font-style: italic;
+		font-size: 12.5px;
+		line-height: 1.25;
 	}
 	.atlas .card-credit {
 		margin-top: 8px;
@@ -1020,6 +1494,18 @@ const description =
 		background: rgba(243, 214, 132, 0.12);
 		color: #f3d684;
 	}
+	.atlas .search-sep {
+		margin: 6px 8px 2px;
+		padding-top: 8px;
+		border-top: 1px solid var(--hair);
+		color: #d9c9a3;
+		font-size: 10.5px;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	.atlas .search-item.elsewhere .search-sub {
+		color: #d9c9a3;
+	}
 	.atlas .search-empty {
 		padding: 12px 10px;
 		color: var(--ink-soft);
@@ -1109,6 +1595,29 @@ const description =
 	}
 
 	@media (max-width: 640px) {
+		/* The timeline sits between the controls and the info button, and makes way for the card. */
+		.atlas .timeline {
+			bottom: 10px;
+			width: calc(100vw - 116px);
+			height: 44px;
+			--tl-axis: 24px;
+		}
+		.atlas .tl-readout {
+			display: none;
+		}
+		.atlas .tl-track {
+			margin: 0 20px;
+		}
+		.atlas .tl-stop {
+			font-size: 9.5px;
+		}
+		.atlas .tl-tick:last-of-type {
+			display: none;
+		}
+		.atlas:has(.card:not([hidden])) .timeline {
+			opacity: 0;
+			pointer-events: none;
+		}
 		/* On a phone the trail is a row of photos along the top and the card sits at the bottom. */
 		.atlas .trail {
 			display: contents;
@@ -1152,6 +1661,24 @@ const description =
 		.atlas .controls {
 			bottom: 10px;
 			left: 10px;
+		}
+		/* the layers below the row of photos, their label left out to make room */
+		.atlas .layers {
+			top: 50px;
+			right: 6px;
+			left: 6px;
+		}
+		.atlas .layers-bar {
+			height: 34px;
+			padding: 0 3px;
+		}
+		.atlas .layers-label {
+			display: none;
+		}
+		.atlas .layer-chip {
+			height: 28px;
+			padding: 0 10px 0 9px;
+			font-size: 12px;
 		}
 		.atlas .info-btn {
 			right: 10px;
@@ -1222,12 +1749,20 @@ const description =
 			right: 10px;
 			bottom: 56px;
 		}
-		.atlas .callout {
-			max-width: 104px;
-			font-size: 11.5px;
+		.atlas .callout.h1 {
+			font-size: 13.5px;
 		}
-		.atlas .callout.sub {
-			font-size: 10.5px;
+		.atlas .callout.h2 {
+			max-width: 122px;
+			font-size: 12px;
+		}
+		.atlas .callout.h3 {
+			max-width: 106px;
+			font-size: 10.75px;
+		}
+		.atlas .callout.h4 {
+			max-width: 96px;
+			font-size: 9.75px;
 		}
 		.atlas .callout.span {
 			max-width: none;

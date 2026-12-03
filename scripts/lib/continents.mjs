@@ -40,7 +40,7 @@
 import { DQ, DR, SQRT3_2, walkGosper } from '../../src/atlas/shared/gosper.js';
 
 /** Bump when the method changes, so that arrangements worked out earlier are not reused. */
-export const ARRANGEMENT_VERSION = 4;
+export const ARRANGEMENT_VERSION = 5;
 
 // A sixth of a turn takes (q, r) to (-r, q + r); these are the six turns.
 const TQ = [[1, 0], [0, -1], [-1, -1], [-1, 0], [0, 1], [1, 1]];
@@ -68,15 +68,17 @@ const KINSHIP = 0.15;
 const LEVEL = 0.15;
 
 /**
- * @param {{ start: number, count: number, region: number, section?: number, west?: number, above?: number }[]} pieces
+ * @param {{ start: number, count: number, region: number, section?: number, west?: number, above?: number, spanned?: boolean, eastwards?: boolean }[]} pieces
  *   the continents, in map order, covering every species;
  *   region: which of the map's regions each belongs to, counted from the west;
  *   section: which section of that region, counted from the west (0 where the region is all one);
  *   west: the place in this list of a continent of the same section that this one lies to the west of
- *     (its middle is west of that one's westernmost shore); unless it is also `above` something, it
- *     stands as level with that one as it can, their southernmost shores in line;
+ *     (its easternmost shore keeps clear west of that one's westernmost shore); unless it is also
+ *     `above` something, it stands as level with that one as it can, their southernmost shores in line;
  *   above: likewise, a continent this one lies to the north of (its middle is north of that one's
- *     northernmost shore)
+ *     northernmost shore);
+ *   spanned: true when its name sits beneath it on a fixed-width spanning rule (prefers broad southern footing);
+ *   eastwards: true to choose a stretch and orientation where later species sit on the far eastern edge
  * @param {{ order: number, strait: number, sound: number, ocean: number, log?: (msg: string) => void }} options
  *   order: of the Gosper curve; strait: narrowest water between two large continents of a section, in cells;
  *   sound: width of the water between two sections of a region; ocean: of the open water between two regions
@@ -176,6 +178,191 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 		return out;
 	}
 
+	// ───────────── 1b. oriented stretches for continents that progress west-to-east ─────────────
+	let eastwardIndex = null;
+	function ensureEastwardIndex() {
+		if (eastwardIndex) return eastwardIndex;
+		const B = 512;
+		const NB = Math.ceil(total / B);
+		const SB = 64;
+		const NSB = Math.ceil(NB / SB);
+		const bMinX = [0, 1, 2].map(() => new Float32Array(NB));
+		const bMaxX = [0, 1, 2].map(() => new Float32Array(NB));
+		const bMinY = [0, 1, 2].map(() => new Float32Array(NB));
+		const bMaxY = [0, 1, 2].map(() => new Float32Array(NB));
+		const sbMinX = [0, 1, 2].map(() => new Float32Array(NSB).fill(Infinity));
+		const sbMaxX = [0, 1, 2].map(() => new Float32Array(NSB).fill(-Infinity));
+		for (let t = 0; t < 3; t++) {
+			const [a, b] = TQ[t];
+			const [c, d] = TR[t];
+			for (let bi = 0; bi < NB; bi++) {
+				let x0 = Infinity;
+				let x1 = -Infinity;
+				let y0 = Infinity;
+				let y1 = -Infinity;
+				const hi = Math.min(total, (bi + 1) * B);
+				for (let i = bi * B; i < hi; i++) {
+					const q = a * Q[i] + b * R[i];
+					const r = c * Q[i] + d * R[i];
+					const x = q + r / 2;
+					const y = r * SQRT3_2;
+					if (x < x0) x0 = x;
+					if (x > x1) x1 = x;
+					if (y < y0) y0 = y;
+					if (y > y1) y1 = y;
+				}
+				bMinX[t][bi] = x0;
+				bMaxX[t][bi] = x1;
+				bMinY[t][bi] = y0;
+				bMaxY[t][bi] = y1;
+				const sbi = (bi / SB) | 0;
+				if (x0 < sbMinX[t][sbi]) sbMinX[t][sbi] = x0;
+				if (x1 > sbMaxX[t][sbi]) sbMaxX[t][sbi] = x1;
+			}
+		}
+		eastwardIndex = { B, SB, bMinX, bMaxX, bMinY, bMaxY, sbMinX, sbMaxX };
+		return eastwardIndex;
+	}
+
+	function eastwardVariants(n, spanned, keep = 6) {
+		const starts = total - n + 1;
+		const coast = new Int32Array(starts);
+		let sides = 0;
+		for (let i = 0; i < n; i++) {
+			sides += 6 - 2 * around(POS[i]);
+			inSet[POS[i]] = 1;
+		}
+		coast[0] = sides;
+		for (let s = 0; s < starts - 1; s++) {
+			inSet[POS[s]] = 0;
+			sides += 2 * around(POS[s]) - 6;
+			sides += 6 - 2 * around(POS[s + n]);
+			inSet[POS[s + n]] = 1;
+			coast[s + 1] = sides;
+		}
+		for (let i = starts - 1; i < starts - 1 + n; i++) inSet[POS[i]] = 0;
+		let least = Infinity;
+		for (let s = 0; s < starts; s++) if (coast[s] < least) least = coast[s];
+
+		const { B, SB, bMinX, bMaxX, bMinY, bMaxY, sbMinX, sbMaxX } = ensureEastwardIndex();
+		const maxXQuick = (turn, lo, hi, limit) => {
+			const t = turn % 3;
+			const neg = turn >= 3;
+			const sb0 = Math.ceil(lo / (B * SB));
+			const sb1 = Math.floor(hi / (B * SB));
+			for (let sbi = sb0; sbi < sb1; sbi++) {
+				const mx = neg ? -sbMinX[t][sbi] : sbMaxX[t][sbi];
+				if (mx > limit) return false;
+			}
+			return true;
+		};
+		const boxOf = (turn, lo, hi) => {
+			const t = turn % 3;
+			const neg = turn >= 3;
+			const [a, b] = TQ[t];
+			const [c, d] = TR[t];
+			let x0 = Infinity;
+			let x1 = -Infinity;
+			let y0 = Infinity;
+			let y1 = -Infinity;
+			const b0 = Math.ceil(lo / B);
+			const b1 = Math.floor(hi / B);
+			const step = (i) => {
+				const q = a * Q[i] + b * R[i];
+				const r = c * Q[i] + d * R[i];
+				const x = q + r / 2;
+				const y = r * SQRT3_2;
+				if (x < x0) x0 = x;
+				if (x > x1) x1 = x;
+				if (y < y0) y0 = y;
+				if (y > y1) y1 = y;
+			};
+			if (b0 >= b1) {
+				for (let i = lo; i < hi; i++) step(i);
+			} else {
+				for (let i = lo; i < b0 * B; i++) step(i);
+				for (let bi = b0; bi < b1; bi++) {
+					if (bMinX[t][bi] < x0) x0 = bMinX[t][bi];
+					if (bMaxX[t][bi] > x1) x1 = bMaxX[t][bi];
+					if (bMinY[t][bi] < y0) y0 = bMinY[t][bi];
+					if (bMaxY[t][bi] > y1) y1 = bMaxY[t][bi];
+				}
+				for (let i = b1 * B; i < hi; i++) step(i);
+			}
+			return neg ? [-x1, -y1, -x0, -y0] : [x0, y0, x1, y1];
+		};
+		const meanX = (turn, lo, hi) => {
+			const [a, b] = TQ[turn];
+			const [c, d] = TR[turn];
+			const mx0 = (SX[hi] - SX[lo]) / (hi - lo);
+			const my0 = (SY[hi] - SY[lo]) / (hi - lo);
+			const mr = my0 / SQRT3_2;
+			const mq = mx0 - mr / 2;
+			return a * mq + b * mr + (c * mq + d * mr) / 2;
+		};
+
+		const headN = Math.max(1, Math.round(n * 0.02));
+		const tailN = Math.max(1, Math.round(n * 0.065));
+		const area = n * SQRT3_2;
+		const minFill = spanned ? 0.58 : 0.54;
+		const hits = [];
+		for (let s = 0; s < starts; s++) {
+			if (coast[s] > least * 1.12) continue;
+			for (let turn = 0; turn < 6; turn++) {
+				const [a, b] = TQ[turn];
+				const [c, d] = TR[turn];
+				const qEnd = a * Q[s + n - 1] + b * R[s + n - 1];
+				const rEnd = c * Q[s + n - 1] + d * R[s + n - 1];
+				const xEnd = qEnd + rEnd / 2;
+				if (!maxXQuick(turn, s, s + n, xEnd + 2)) continue;
+				const [x0, y0, x1, y1] = boxOf(turn, s, s + n);
+				const endGap = x1 - xEnd;
+				if (endGap > 2) continue;
+				const w = x1 - x0 + 1;
+				const h = y1 - y0 + 1;
+				const fill = area / (w * h);
+				if (fill < minFill) continue;
+				const headRel = (meanX(turn, s, s + headN) - x0) / w;
+				const tailRel = (meanX(turn, s + n - tailN, s + n) - x0) / w;
+				if (headRel > 0.45 || tailRel < 0.80) continue;
+				hits.push({
+					skip: s,
+					turn,
+					w,
+					h,
+					y1,
+					score: (coast[s] / least) / fill + 0.01 * endGap,
+				});
+			}
+		}
+		hits.sort((a, b) => a.score - b.score);
+		const apart = Math.max(1, Math.floor(n / 12));
+		const picked = [];
+		for (const f of hits) {
+			if (picked.some((p) => p.turn === f.turn && Math.abs(p.skip - f.skip) < apart)) continue;
+			if (spanned) {
+				const [a, b] = TQ[f.turn];
+				const [c, d] = TR[f.turn];
+				let bx0 = Infinity;
+				let bx1 = -Infinity;
+				const yCut = f.y1 - 0.25 * f.h;
+				for (let i = f.skip; i < f.skip + n; i++) {
+					const q = a * Q[i] + b * R[i];
+					const r = c * Q[i] + d * R[i];
+					const y = r * SQRT3_2;
+					if (y < yCut) continue;
+					const x = q + r / 2;
+					if (x < bx0) bx0 = x;
+					if (x > bx1) bx1 = x;
+				}
+				if ((bx1 - bx0) / f.w < 0.85) continue;
+			}
+			picked.push({ skip: f.skip, turn: f.turn });
+			if (picked.length >= keep) break;
+		}
+		return picked;
+	}
+
 	// ───────────── every way each continent could lie ─────────────
 	// The sea a section is laid out in: axial grid with the middle of the
 	// section's first continent at its centre.
@@ -190,6 +377,8 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 		n: piece.count,
 		gap: straitFor(piece.count, strait),
 		radius: Math.sqrt((piece.count * SQRT3_2) / Math.PI),
+		spanned: !!piece.spanned,
+		eastwards: !!piece.eastwards,
 		variants: [],
 		v: null,
 		q: 0,
@@ -241,19 +430,23 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 	for (const land of lands) {
 		const n = land.n;
 		const big = n >= 5000;
-		for (const s of stretches(n, big ? 3 : 1)) {
+		const oriented = land.eastwards ? eastwardVariants(n, land.spanned, 6) : [];
+		const pairs = oriented.length
+			? oriented.map((o) => [o.skip, [o.turn]])
+			: stretches(n, big ? 5 : 1).map((s) => [s.skip, n >= 1500 ? [0, 1, 2, 3, 4, 5] : [0]]);
+		for (const [skip, turns] of pairs) {
 			// its coast, as places along the stretch
-			for (let i = s.skip; i < s.skip + n; i++) inSet[POS[i]] = 1;
+			for (let i = skip; i < skip + n; i++) inSet[POS[i]] = 1;
 			const shore = [];
-			for (let i = s.skip; i < s.skip + n; i++) if (around(POS[i]) < 6) shore.push(i);
-			for (let i = s.skip; i < s.skip + n; i++) inSet[POS[i]] = 0;
+			for (let i = skip; i < skip + n; i++) if (around(POS[i]) < 6) shore.push(i);
+			for (let i = skip; i < skip + n; i++) inSet[POS[i]] = 0;
 			// (a small island looks the same whichever way it is turned)
-			for (let turn = 0; turn < (n >= 1500 ? 6 : 1); turn++) {
+			for (const turn of turns) {
 				const [a, b] = TQ[turn];
 				const [c, d] = TR[turn];
 				let sq = 0;
 				let sr = 0;
-				for (let i = s.skip; i < s.skip + n; i++) {
+				for (let i = skip; i < skip + n; i++) {
 					sq += a * Q[i] + b * R[i];
 					sr += c * Q[i] + d * R[i];
 				}
@@ -270,8 +463,8 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 				let lr1 = -Infinity;
 				const coast = new Int32Array(shore.length);
 				// (one of its cells, for asking whether the whole of it lies inside a larger landmass)
-				const cellQ = a * Q[s.skip] + b * R[s.skip] - aq;
-				const cellR = c * Q[s.skip] + d * R[s.skip] - ar;
+				const cellQ = a * Q[skip] + b * R[skip] - aq;
+				const cellR = c * Q[skip] + d * R[skip] - ar;
 				shore.forEach((i, k) => {
 					const lq = a * Q[i] + b * R[i] - aq;
 					const lr = c * Q[i] + d * R[i] - ar;
@@ -287,12 +480,12 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 					if (lr < lr0) lr0 = lr;
 					if (lr > lr1) lr1 = lr;
 				});
-				const variant = { skip: s.skip, turn, aq, ar, coast, cellQ, cellR, box: [x0, y0, x1, y1], mask: null, mq: lq0, mr: lr0, mw: lq1 - lq0 + 1, mh: lr1 - lr0 + 1 };
+				const variant = { skip, turn, aq, ar, coast, cellQ, cellR, box: [x0, y0, x1, y1], mask: null, mq: lq0, mr: lr0, mw: lq1 - lq0 + 1, mh: lr1 - lr0 + 1 };
 				// Its own shape as a grid, to tell whether a smaller island lies wholly
 				// inside it. (A section's first never moves, so is never asked.)
 				if (!anchors.has(land)) {
 					variant.mask = new Uint8Array(variant.mw * variant.mh);
-					for (let i = s.skip; i < s.skip + n; i++) {
+					for (let i = skip; i < skip + n; i++) {
 						variant.mask[(c * Q[i] + d * R[i] - ar - lr0) * variant.mw + (a * Q[i] + b * R[i] - aq - lq0)] = 1;
 					}
 				}
@@ -438,7 +631,7 @@ export function arrangeContinents(pieces, { order, strait, sound, ocean, log = (
 		};
 		/** Whether `p`, lying as `v` with its middle at (q, r), keeps to the side of its neighbours it was told to. */
 		const keeps = (v, q, r) => {
-			if (p.west && q + r / 2 + (v.box[0] + v.box[2]) / 2 > p.west.q + p.west.r / 2 + p.west.v.box[0]) return false;
+			if (p.west && q + r / 2 + v.box[2] + p.gap > p.west.q + p.west.r / 2 + p.west.v.box[0]) return false;
 			if (p.above && r * SQRT3_2 + (v.box[1] + v.box[3]) / 2 > p.above.r * SQRT3_2 + p.above.v.box[1]) return false;
 			return true;
 		};

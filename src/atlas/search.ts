@@ -1,4 +1,4 @@
-// Hybrid taxonomic + visual-embedding search engine for All Living Things.
+// Hybrid taxonomic + visual-embedding search engine for All That Lives.
 //
 // Combines:
 //   1. Taxonomic & common-name search across pictured clades, Wikidata English
@@ -8,7 +8,7 @@
 //   3. Lazy Web Worker (Xenova/clip-vit-base-patch16 q8) for open-vocabulary
 //      visual queries outside the prebaked vocabulary.
 
-import { decodeEmbeddings, fetchBytes, fetchText, type Clades, type EmbeddingPack, type SearchIndex } from './data';
+import { DATA, decodeEmbeddings, fetchBytes, fetchText, type Clades, type EmbeddingPack, type SearchIndex } from './data';
 
 export interface SearchResult {
 	a: number;
@@ -95,7 +95,7 @@ export class AtlasSearch {
 	async ensureIndex(): Promise<SearchIndex> {
 		if (this.index) return this.index;
 		if (!this.indexLoad) {
-			this.indexLoad = fetchText('data/search.json.gz').then((txt) => {
+			this.indexLoad = fetchText(`${DATA}search.json.gz`).then((txt) => {
 				const idx = JSON.parse(txt) as SearchIndex;
 				this.index = idx;
 				this.medalLabelLc = idx.medals.map((m) => (m[3] || '').toLowerCase());
@@ -116,7 +116,7 @@ export class AtlasSearch {
 	async ensureEmbeddings(): Promise<EmbeddingPack | null> {
 		if (this.emb) return this.emb;
 		if (!this.embLoad) {
-			this.embLoad = fetchBytes('data/embeddings.bin.gz')
+			this.embLoad = fetchBytes(`${DATA}embeddings.bin.gz`)
 				.then((bytes) => {
 					const emb = decodeEmbeddings(bytes);
 					this.emb = emb;

@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://all-living-things.local/schemas/relations.schema.json",
+  "title": "All Living Things Ecological Relationships Dataset",
+  "description": "Canonical species-to-species symbiotic, parasitic and dietary relationships keyed by Open Tree of Life taxon IDs and accepted scientific names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "generatedAt", "treeSource", "sources", "stats", "records"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "treeSource": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sources": {
+      "type": "object",
+      "description": "Metadata and record contributions from each open data source.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "url", "records"],
+        "properties": {
+          "label": { "type": "string" },
+          "url": { "type": "string", "format": "uri" },
+          "license": { "type": "string" },
+          "records": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "required": ["total", "byCategory", "byType"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "byCategory": {
+          "type": "object",
+          "required": ["symbiosis", "parasitism", "diet"],
+          "properties": {
+            "symbiosis": { "type": "integer", "minimum": 0 },
+            "parasitism": { "type": "integer", "minimum": 0 },
+            "diet": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "byType": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "records": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/RelationRecord" }
+    }
+  },
+  "$defs": {
+    "RelationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceOtt",
+        "sourceName",
+        "targetOtt",
+        "targetName",
+        "category",
+        "type",
+        "directed",
+        "sources",
+        "evidenceCount"
+      ],
+      "properties": {
+        "sourceOtt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Open Tree of Life taxon ID for the source species (for directed relations: symbiont, fungus, epiphyte, parasite, pathogen, or eater; for undirected relations: the numerically smaller OTT ID)."
+        },
+        "sourceName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical Open Tree scientific name of the source species."
+        },
+        "targetOtt": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Open Tree of Life taxon ID for the target species (for directed relations: host, photobiont, or food; for undirected relations: the numerically larger OTT ID)."
+        },
+        "targetName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical Open Tree scientific name of the target species."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["symbiosis", "parasitism", "diet"]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "mutualism",
+            "endosymbiosis",
+            "mycorrhiza",
+            "lichen",
+            "commensalism",
+            "epibiosis",
+            "parasitism",
+            "endoparasitism",
+            "ectoparasitism",
+            "parasitoidism",
+            "phytoparasitism",
+            "pathogen",
+            "eats"
+          ]
+        },
+        "directed": {
+          "type": "boolean",
+          "description": "True when source acts as symbiont/mycobiont/epiphyte/parasite/pathogen on target host/photobiont, or eats target; false when endpoints are symmetric."
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["globi", "wol", "wikidata", "curated"]
+          }
+        },
+        "evidenceCount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of supporting records/observations aggregated across sources."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional description for curated pairs (for diet edges: what is eaten)."
+        }
+      }
+    }
+  }
+}

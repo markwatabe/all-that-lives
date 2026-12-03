@@ -9,8 +9,30 @@ export const TREE_PATH = new URL(
 ).pathname;
 
 export function loadTree(path = TREE_PATH) {
-	const raw = parseNewick(path);
-	const { n, parent, childCount } = raw;
+	return buildTree(newickSource(parseNewick(path)));
+}
+
+/**
+ * The parsed Newick file as a tree source: node count, parents (each parent's
+ * id smaller than its children's), child counts, and each node's label.
+ */
+export function newickSource(raw) {
+	return {
+		n: raw.n,
+		parent: raw.parent,
+		childCount: raw.childCount,
+		label: (i) => decodeLabel(raw, i),
+		isMrca: (i) => isMrca(raw, i),
+	};
+}
+
+/**
+ * Everything the atlas needs from a tree source (see newickSource; lib/time.mjs
+ * makes others, with fossils added and with only the species alive at a given
+ * moment).
+ */
+export function buildTree(src) {
+	const { n, parent, childCount } = src;
 
 	// Subtree leaf counts. Preorder ids mean children always come after parents.
 	const tips = new Uint32Array(n);
@@ -24,14 +46,41 @@ export function loadTree(path = TREE_PATH) {
 	const children = new Int32Array(n - 1);
 	for (let i = 1; i < n; i++) children[fill[parent[i]]++] = i;
 
-	// Ladderize: biggest subclade first, so each clade's bulk stays together and
-	// its odds and ends trail off at the far edge of its territory.
+	// Within Metazoa, order branches from simplest lineages toward Humans so
+	// complexity runs west-to-east and Mammals/Primates/Humans sit at the end.
+	let metazoa = -1;
+	let humans = -1;
+	for (let i = 0; i < n; i++) {
+		if (childCount[i] === 0 || src.isMrca(i)) continue;
+		const l = src.label(i);
+		if (l.ott === 691846) metazoa = i;
+		else if (l.ott === 770315) humans = i;
+	}
+	let inMetazoa = null;
+	let toHumans = null;
+	if (metazoa >= 0 && humans >= 0) {
+		inMetazoa = new Uint8Array(n);
+		inMetazoa[metazoa] = 1;
+		for (let i = metazoa + 1; i < n; i++) if (inMetazoa[parent[i]]) inMetazoa[i] = 1;
+		toHumans = new Uint8Array(n);
+		for (let u = humans; u >= 0; u = parent[u]) {
+			toHumans[u] = 1;
+			if (u === metazoa) break;
+		}
+	}
+
+	// Ladderize: biggest subclade first outside Metazoa, so each clade's bulk
+	// stays together and its odds and ends trail off at the far edge of its territory.
 	for (let i = 0; i < n; i++) {
 		const a = childStart[i];
 		const b = childStart[i + 1];
 		if (b - a < 2) continue;
 		const slice = Array.from(children.subarray(a, b));
-		slice.sort((x, y) => tips[y] - tips[x] || x - y);
+		if (inMetazoa?.[i]) {
+			slice.sort((x, y) => (toHumans[x] - toHumans[y]) || (tips[x] - tips[y]) || (x - y));
+		} else {
+			slice.sort((x, y) => tips[y] - tips[x] || x - y);
+		}
 		children.set(slice, a);
 	}
 
@@ -62,7 +111,7 @@ export function loadTree(path = TREE_PATH) {
 	}
 
 	const mrca = new Uint8Array(n);
-	for (let i = 0; i < n; i++) if (childCount[i] > 0 && isMrca(raw, i)) mrca[i] = 1;
+	for (let i = 0; i < n; i++) if (childCount[i] > 0 && src.isMrca(i)) mrca[i] = 1;
 
 	// Nearest named ancestor (the taxonomy-style parent once unnamed nodes dissolve).
 	const namedParent = new Int32Array(n).fill(-1);
@@ -87,6 +136,6 @@ export function loadTree(path = TREE_PATH) {
 		namedParent,
 		isLeaf: (i) => childCount[i] === 0,
 		isNamed: (i) => childCount[i] > 0 && !mrca[i],
-		label: (i) => decodeLabel(raw, i),
+		label: src.label,
 	};
 }

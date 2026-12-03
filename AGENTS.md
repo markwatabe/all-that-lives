@@ -10,7 +10,7 @@ Manage the background server with `astro dev stop`, `astro dev status`, and `ast
 
 ## Repository layout
 
-- `src/pages/index.astro` — All Living Things WebGL map (`/`).
+- `src/pages/index.astro` — All That Lives WebGL map (`/`).
 - `src/pages/studies.astro` — Illustration archetype studies (`/studies/`).
 - `src/atlas/` — WebGL map renderer, camera, data decoders, hybrid search, and Web Worker (`search-worker.ts`), plus `shared/` geometry shared with the build pipeline.
 - `scripts/` — Data and photo pipeline (`README.md` explains every step, `curated.txt`, `picks.txt`, `details.txt`, `longtail-skip.txt`, and `upload.mjs`).

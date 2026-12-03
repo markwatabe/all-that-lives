@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const CURATED_PATH = new URL('../curated.txt', import.meta.url).pathname;
 
-/** @returns {{ spec: string, label: string, terms: string, outside: boolean, continents: boolean }[]} */
+/** @returns {{ spec: string, label: string, terms: string, outside: boolean, continents: boolean, span: boolean }[]} */
 export function parseCurated(path = CURATED_PATH) {
 	const out = [];
 	for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -12,8 +12,8 @@ export function parseCurated(path = CURATED_PATH) {
 		if (!t || t.startsWith('#')) continue;
 		const [spec, label, terms, flag] = t.split('|').map((s) => s.trim());
 		if (!spec || !label) throw new Error(`Bad curated line: ${line}`);
-		if (flag && flag !== 'outside' && flag !== 'continents') throw new Error(`Unknown flag "${flag}" in curated line: ${line}`);
-		out.push({ spec, label, terms: terms || label, outside: flag === 'outside', continents: flag === 'continents' });
+		if (flag && flag !== 'outside' && flag !== 'continents' && flag !== 'span') throw new Error(`Unknown flag "${flag}" in curated line: ${line}`);
+		out.push({ spec, label, terms: terms || label, outside: flag === 'outside', continents: flag === 'continents', span: flag === 'span' });
 	}
 	return out;
 }
@@ -44,9 +44,10 @@ export function indexTree(tree) {
 }
 
 /**
- * @returns {{ spec: string, label: string, terms: string, outside: boolean, continents: boolean, id: number, tips: number, ott: number, name: string|null }[]}
+ * @returns {{ spec: string, label: string, terms: string, outside: boolean, continents: boolean, span: boolean, id: number, tips: number, ott: number, name: string|null }[]}
+ * With `optional`, entries the tree lacks are left out instead of being an error.
  */
-export function resolveCurated(tree, index = indexTree(tree), entries = parseCurated()) {
+export function resolveCurated(tree, index = indexTree(tree), entries = parseCurated(), { optional = false } = {}) {
 	const out = [];
 	const missing = [];
 	const seen = new Map();
@@ -61,6 +62,7 @@ export function resolveCurated(tree, index = indexTree(tree), entries = parseCur
 		const l = tree.label(id);
 		out.push({ ...e, id, tips: tree.tips[id], ott: l.ott, name: l.name });
 	}
-	if (missing.length) throw new Error(`Curated entries not found in the tree: ${missing.join(', ')}`);
+	// (a map of the past lacks many groups: those are simply left out)
+	if (missing.length && !optional) throw new Error(`Curated entries not found in the tree: ${missing.join(', ')}`);
 	return out;
 }

@@ -26,6 +26,7 @@ uniform vec4 uHover;     // species interval under the pointer (xy) and the one 
 uniform vec4 uHoverAmt;  // how strongly each is highlighted (xy) and how far the rest of the map recedes for each (zw)
 uniform vec4 uSelect;    // species interval that is selected (xy, as index + 1), outline strength (z), and background focus desaturation (w)
 uniform float uPx;       // device pixel ratio
+uniform float uLayerDim; // subtle dimming when an ecological layer is active (0..1)
 
 out vec4 outColor;
 
@@ -166,6 +167,10 @@ void main() {
 			rgb = mix(rgb, vec3(luma), uSelect.w * (1.0 - inSel));
 		}
 	}
+	if (uLayerDim > 0.002) {
+		float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+		rgb = mix(rgb, vec3(luma), 0.28 * uLayerDim) * (1.0 - 0.12 * uLayerDim);
+	}
 
 	vec3 col = ocean * (1.0 - land.a) + rgb;
 
@@ -249,6 +254,7 @@ uniform sampler2D uTex;
 uniform sampler2D uProfile;  // as a web: how high the edge stands round each photo (0 the plain edge, 1 a crest), a row apiece
 uniform vec2 uWeb;           // how far the web style is in force (0: ripples by depth), and how far its lines have come in
 uniform float uPx;
+uniform vec4 uRimTint;       // a partner of the selection: its rim takes the colour of their link (rgb, amount)
 in vec2 vLocal;
 in float vRadius;
 in float vAlpha;
@@ -308,9 +314,10 @@ void main() {
 	}
 	col *= mix(1.0, 0.86, smoothstep(0.72, 1.0, d / r));
 	// pale rim, like a mounted specimen: it follows the ripples, and is whiter and heavier on the selected photo
-	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w);
+	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w + 0.5 * uRimTint.a);
 	float onRim = 1.0 - smoothstep(rim, rim + 1.0, e);
-	col = mix(col, mix(vec3(0.96, 0.94, 0.9), vec3(1.0), vEdge.w), onRim * mix(0.92, 1.0, vEdge.w));
+	vec3 rimCol = mix(mix(vec3(0.96, 0.94, 0.9), vec3(1.0), vEdge.w), uRimTint.rgb, uRimTint.a);
+	col = mix(col, rimCol, onRim * mix(0.92, 1.0, vEdge.w));
 	// soft shadow, cast a little downward: the closer a photo lies to the map, the less of it there is
 	float reach = vEdge.z;
 	float sh = smoothstep(-reach, 1.0, inEdge(vLocal - vec2(0.0, 0.3 * reach), r));
@@ -367,4 +374,252 @@ void main() {
 	float a = body * mix(vLook.x, 0.42 + 0.58 * dash, lit);
 	float casing = 0.45 * lit * (1.0 - smoothstep(half_ + 0.5, half_ + 0.5 + 1.8 * uPx, away));
 	outColor = vec4(mix(vec3(0.96, 0.94, 0.9), vec3(1.0, 0.99, 0.96), lit) * a, a + casing * (1.0 - a));
+}`;
+
+/**
+ * Colour of a relationship by type code (src/atlas/shared/relations.js):
+ * symbiosis by kind, every kind of parasitism red, diet green.
+ */
+const RELATION_COLOR = /* glsl */ `
+vec3 typeColor(float tc) {
+	if (tc < 0.5) return vec3(0.43, 0.91, 0.66);  // mutualism
+	if (tc < 1.5) return vec3(0.36, 0.88, 0.90);  // endosymbiosis
+	if (tc < 2.5) return vec3(0.95, 0.79, 0.41);  // mycorrhiza
+	if (tc < 3.5) return vec3(0.46, 0.93, 0.85);  // lichen
+	if (tc < 5.5) return vec3(0.65, 0.71, 0.99);  // commensalism / epibiosis
+	if (tc < 11.5) return vec3(0.98, 0.29, 0.26); // parasitism, pathogens
+	return vec3(0.38, 0.88, 0.30);                // diet
+}`;
+
+export const REL_VS = /* glsl */ `#version 300 es
+in vec2 aRibbon;     // x: t in 0..1 along quadratic Bezier, y: -1..+1 across width
+in vec4 aEnds;       // world coords (ax, ay, bx, by) in cells
+in vec4 aMeta;       // rankA, rankB, typeCode, weightNorm
+uniform vec2 uRes;
+uniform vec2 uCenter;
+uniform float uZoom;
+uniform float uPx;
+uniform float uPass;        // 0.0: ambient unfocused arcs, 1.0: hovered/selected arcs
+uniform vec2 uHoverRange;   // [a, b) species rank interval, or (0, 0)
+uniform vec2 uSelectRange;  // [a, b) species rank interval, or (0, 0)
+out float vAcross;
+out float vHalf;
+out float vT;
+out vec4 vMeta;
+out float vFocus;
+
+bool inRange(float r, vec2 rg) {
+	return rg.y > rg.x && r >= rg.x - 0.25 && r < rg.y - 0.25;
+}
+
+void main() {
+	bool selHit = inRange(aMeta.x, uSelectRange) || inRange(aMeta.y, uSelectRange);
+	bool hovHit = inRange(aMeta.x, uHoverRange) || inRange(aMeta.y, uHoverRange);
+	bool focused = selHit || hovHit;
+	if ((uPass > 0.5) != focused) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	vec2 sA = (aEnds.xy - uCenter) * uZoom + 0.5 * uRes;
+	vec2 sB = (aEnds.zw - uCenter) * uZoom + 0.5 * uRes;
+	vec2 chord = sB - sA;
+	float len = length(chord);
+	if (len < 0.75 * uPx) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	vec2 dir = chord / len;
+	vec2 perp = vec2(-dir.y, dir.x);
+	float bendSign = chord.x >= 0.0 ? -1.0 : 1.0;
+	float sag = min(len * (0.11 + 0.06 * fract(aMeta.x * 0.0173 + aMeta.y * 0.0091)), 210.0 * uPx);
+	vec2 sC = 0.5 * (sA + sB) + perp * (bendSign * sag);
+	vec2 bbMin = min(min(sA, sB), sC) - vec2(12.0 * uPx);
+	vec2 bbMax = max(max(sA, sB), sC) + vec2(12.0 * uPx);
+	if (bbMax.x < 0.0 || bbMin.x > uRes.x || bbMax.y < 0.0 || bbMin.y > uRes.y) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	float t = aRibbon.x;
+	float mt = 1.0 - t;
+	vec2 p = mt * mt * sA + 2.0 * mt * t * sC + t * t * sB;
+	vec2 tang = 2.0 * mt * (sC - sA) + 2.0 * t * (sB - sC);
+	float tLen = length(tang);
+	vec2 tDir = tLen > 1e-4 ? tang / tLen : dir;
+	vec2 nrm = vec2(-tDir.y, tDir.x);
+	float zoomCss = uZoom / uPx;
+	float zoomT = smoothstep(0.35, 10.0, zoomCss);
+	float halfW = (focused ? mix(1.25, 2.25, zoomT) : mix(0.55, 1.25, zoomT) * (0.85 + 0.35 * aMeta.w)) * uPx;
+	float reach = halfW + 1.2 * uPx;
+	vec2 pos = p + nrm * (aRibbon.y * reach);
+	vAcross = aRibbon.y * reach;
+	vHalf = halfW;
+	vT = t;
+	vMeta = aMeta;
+	vFocus = focused ? 1.0 : 0.0;
+	gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
+export const REL_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform float uPx;
+uniform float uAlpha;
+uniform float uFlow;
+uniform float uMotion;
+uniform float uZoom;
+uniform float uAnyFocus;
+in float vAcross;
+in float vHalf;
+in float vT;
+in vec4 vMeta;
+in float vFocus;
+out vec4 outColor;
+${RELATION_COLOR}
+
+void main() {
+	float body = 1.0 - smoothstep(max(0.0, vHalf - 0.6 * uPx), vHalf + 0.85 * uPx, abs(vAcross));
+	if (body <= 0.002) discard;
+	float endFade = smoothstep(0.0, 0.05, vT) * smoothstep(1.0, 0.95, vT);
+	float zoomCss = uZoom / uPx;
+	float ambientA = mix(0.036, 0.44, smoothstep(0.35, 12.0, zoomCss)) * (0.75 + 0.55 * vMeta.w) * (1.0 - 0.74 * uAnyFocus);
+	float focusA = 0.84 + 0.14 * vMeta.w;
+	float phase = fract(vT * 2.0 - uFlow);
+	float pulse = uMotion * vFocus * smoothstep(0.0, 0.14, phase) * (1.0 - smoothstep(0.14, 0.42, phase));
+	vec3 col = mix(typeColor(vMeta.z), vec3(1.0, 0.99, 0.95), 0.22 * vFocus + 0.55 * pulse);
+	float a = body * mix(ambientA, focusA, vFocus) * mix(endFade, 1.0, 0.55 * vFocus) * uAlpha;
+	outColor = vec4(col * a, a * mix(0.55, 0.85, vFocus));
+}`;
+
+// The relationships of what is selected, and nothing else: each edge a ribbon
+// from source to target (parasite to host, eater to food) that is widest where
+// it starts and tapers to a point where it arrives, with light running along it
+// the same way. Symmetric kinds (mutualism, commensalism) keep an even width.
+export const SEL_REL_VS = /* glsl */ `#version 300 es
+in vec2 aRibbon;     // x: t in 0..1 along quadratic Bezier, y: -1..+1 across width
+in vec4 aEnds;       // world coords (sx, sy, tx, ty) in cells, source first
+in vec4 aMeta;       // sourceRank, targetRank, typeCode, strength 0..1
+uniform vec2 uRes;
+uniform vec2 uCenter;
+uniform float uZoom;
+uniform float uPx;
+out float vAcross;
+out float vHalf;
+out float vT;
+out vec4 vMeta;
+
+void main() {
+	vec2 sA = (aEnds.xy - uCenter) * uZoom + 0.5 * uRes;
+	vec2 sB = (aEnds.zw - uCenter) * uZoom + 0.5 * uRes;
+	vec2 chord = sB - sA;
+	float len = length(chord);
+	if (len < 0.75 * uPx) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	vec2 dir = chord / len;
+	vec2 perp = vec2(-dir.y, dir.x);
+	float bendSign = chord.x >= 0.0 ? -1.0 : 1.0;
+	float sag = min(len * (0.11 + 0.06 * fract(aMeta.x * 0.0173 + aMeta.y * 0.0091)), 210.0 * uPx);
+	vec2 sC = 0.5 * (sA + sB) + perp * (bendSign * sag);
+	vec2 bbMin = min(min(sA, sB), sC) - vec2(12.0 * uPx);
+	vec2 bbMax = max(max(sA, sB), sC) + vec2(12.0 * uPx);
+	if (bbMax.x < 0.0 || bbMin.x > uRes.x || bbMax.y < 0.0 || bbMin.y > uRes.y) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	float t = aRibbon.x;
+	float mt = 1.0 - t;
+	vec2 p = mt * mt * sA + 2.0 * mt * t * sC + t * t * sB;
+	vec2 tang = 2.0 * mt * (sC - sA) + 2.0 * t * (sB - sC);
+	float tLen = length(tang);
+	vec2 tDir = tLen > 1e-4 ? tang / tLen : dir;
+	vec2 nrm = vec2(-tDir.y, tDir.x);
+	float zoomT = smoothstep(0.35, 10.0, uZoom / uPx);
+	float tc = aMeta.z;
+	bool symmetric = tc < 0.5 || abs(tc - 4.0) < 0.5; // mutualism, commensalism
+	float wide = mix(1.7, 3.3, zoomT) * (0.75 + 0.35 * aMeta.w);
+	float taper = symmetric ? 0.5 : t;
+	float halfW = mix(wide, 0.35, taper) * uPx;
+	float reach = halfW + 1.2 * uPx;
+	vec2 pos = p + nrm * (aRibbon.y * reach);
+	vAcross = aRibbon.y * reach;
+	vHalf = halfW;
+	vT = t;
+	vMeta = aMeta;
+	gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
+export const SEL_REL_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform float uPx;
+uniform float uAlpha;
+uniform float uFlow;
+uniform float uMotion;
+in float vAcross;
+in float vHalf;
+in float vT;
+in vec4 vMeta;
+out vec4 outColor;
+${RELATION_COLOR}
+
+void main() {
+	float body = 1.0 - smoothstep(max(0.0, vHalf - 0.6 * uPx), vHalf + 0.85 * uPx, abs(vAcross));
+	if (body <= 0.002) discard;
+	float ends = smoothstep(0.0, 0.025, vT) * smoothstep(1.0, 0.985, vT);
+	float phase = fract(vT * 2.5 - uFlow);
+	float pulse = uMotion * smoothstep(0.0, 0.12, phase) * (1.0 - smoothstep(0.12, 0.4, phase));
+	vec3 col = mix(typeColor(vMeta.z), vec3(1.0, 0.98, 0.93), 0.38 * pulse);
+	float a = clamp(body * ends * vMeta.w * (0.82 + 0.35 * pulse), 0.0, 1.0) * uAlpha;
+	outColor = vec4(col * a, a);
+}`;
+
+export const HEX_PIN_VS = /* glsl */ `#version 300 es
+in vec2 aCorner; // -1..1 quad
+in vec4 aPin;    // wx, wy, rank, typeCode
+uniform vec2 uRes;
+uniform vec2 uCenter;
+uniform float uZoom;
+uniform float uPx;
+uniform float uMinRad; // minimum apothem in device px (0 for ambient, ~4*uPx for focused beacons)
+out vec2 vLocal;
+out float vApothem;
+out float vType;
+void main() {
+	float apothem = max(uMinRad, 0.48 * uZoom);
+	float ext = apothem * 1.2 + 2.5 * uPx;
+	vec2 sc = (aPin.xy - uCenter) * uZoom + 0.5 * uRes;
+	if (sc.x < -ext || sc.x > uRes.x + ext || sc.y < -ext || sc.y > uRes.y + ext) {
+		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	vec2 pos = sc + aCorner * ext;
+	vLocal = aCorner * ext;
+	vApothem = apothem;
+	vType = aPin.w;
+	gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);
+}`;
+
+export const HEX_PIN_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform float uPx;
+uniform float uAlpha;
+uniform float uBeacon; // 1.0 for focused partner beacons, 0.0 for ambient hex rings
+in vec2 vLocal;
+in float vApothem;
+in float vType;
+out vec4 outColor;
+
+const float S3 = 0.8660254037844386;
+${RELATION_COLOR}
+
+void main() {
+	vec2 d = abs(vLocal);
+	// Pointy-top hexagon signed distance from center
+	float hexD = max(d.x, 0.5 * d.x + S3 * d.y);
+	float stroke = max(1.1 * uPx, min(2.2 * uPx, vApothem * 0.16));
+	float ring = 1.0 - smoothstep(stroke * 0.45, stroke * 0.45 + 0.9 * uPx, abs(hexD - vApothem));
+	float fill = (1.0 - smoothstep(vApothem - 0.5 * uPx, vApothem + 0.5 * uPx, hexD)) * mix(0.14, 0.24, uBeacon);
+	vec3 col = mix(typeColor(vType), vec3(1.0, 0.99, 0.95), 0.35 * uBeacon);
+	float a = clamp(ring * mix(0.82, 0.96, uBeacon) + fill, 0.0, 1.0) * uAlpha;
+	if (a <= 0.002) discard;
+	outColor = vec4(col * a, a * 0.88);
 }`;

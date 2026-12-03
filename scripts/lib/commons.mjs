@@ -80,6 +80,13 @@ async function cachedJson(key, producer) {
 	return value;
 }
 
+/** The English Wikipedia's API, paced and cached like the rest. */
+export async function wikipediaApi(params) {
+	const qs = new URLSearchParams({ format: 'json', formatversion: '2', ...params });
+	const url = `https://en.wikipedia.org/w/api.php?${qs}`;
+	return cachedJson(url, () => apiLimit(async () => (await fetchRetry(url)).json()));
+}
+
 export async function commonsApi(params) {
 	const qs = new URLSearchParams({ format: 'json', formatversion: '2', ...params });
 	const url = `${COMMONS}?${qs}`;

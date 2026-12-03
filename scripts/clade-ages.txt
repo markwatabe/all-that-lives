@@ -1,0 +1,114 @@
+# Crown ages of major groups, in millions of years ago: when the last common
+# ancestor of the group's living members lived. Approximate, mostly medians from
+# TimeTree 5 (Kumar et al. 2022, timetree.org) and the studies it draws on.
+#
+#   group | crown age (Ma) | note
+#
+# group is named as in curated.txt: a name in the synthetic tree, ott<id>, or a
+# raw mrcaott… label. These anchor the dating model in lib/time.mjs: a group
+# listed here takes this age (or older, if its fossils are older, and never
+# older than the group around it); every other group takes an age between the
+# nearest listed group above it and a typical species, by how much branching
+# lies inside it. A name the tree lacks is reported and skipped.
+
+# ── the three domains
+Bacteria | 3500 | the last bacterial common ancestor
+Archaea | 3300 | the last archaeal common ancestor
+Eukaryota | 1800 | the last eukaryotic common ancestor
+Cyanobacteria | 2700 | before the Great Oxidation Event
+
+# ── complex-celled life
+Opisthokonta | 1250 |
+Fungi | 1000 |
+Ascomycota | 580 |
+Basidiomycota | 530 |
+Chloroplastida | 1000 | green algae and land plants
+Rhodophyta | 1300 | red algae
+Bacillariophyta | 200 | diatoms
+Ciliophora | 900 |
+Apicomplexa | 800 |
+Foraminifera | 800 |
+
+# ── animals
+Metazoa | 780 |
+Porifera | 700 |
+Cnidaria | 600 |
+Bilateria | 640 |
+Deuterostomia | 610 |
+Protostomia | 600 |
+Ecdysozoa | 590 |
+Spiralia | 580 |
+Nematoda | 540 |
+Platyhelminthes | 540 |
+Annelida | 540 |
+Mollusca | 550 |
+Gastropoda | 500 |
+Bivalvia | 510 |
+Cephalopoda | 450 |
+Arthropoda | 560 |
+Chelicerata | 520 |
+Arachnida | 500 |
+Araneae | 380 | spiders
+Myriapoda | 500 |
+Malacostraca | 450 |
+Decapoda | 430 |
+Hexapoda | 490 |
+Insecta | 480 |
+Pterygota | 400 | winged insects
+Holometabola | 350 |
+Coleoptera | 300 | beetles
+Hymenoptera | 280 |
+Diptera | 250 | flies
+Lepidoptera | 200 | butterflies and moths
+Hemiptera | 300 | true bugs
+Orthoptera | 300 |
+Odonata | 230 |
+Formicidae | 120 | ants
+Echinodermata | 500 |
+Chordata | 590 |
+Vertebrata | 520 |
+Gnathostomata | 465 | jawed vertebrates
+Chondrichthyes | 410 | sharks and rays
+Euteleostomi | 430 | bony fishes and tetrapods
+Actinopterygii | 390 | ray-finned fishes
+Teleostei | 280 |
+Sarcopterygii | 420 |
+Tetrapoda | 350 |
+Amphibia | 330 |
+Anura | 210 | frogs
+Caudata | 180 | salamanders
+Amniota | 320 |
+Mammalia | 180 |
+Theria | 160 |
+Marsupialia | 75 |
+Eutheria | 100 | placental mammals
+Primates | 70 |
+Hominidae | 16 | great apes
+Rodentia | 65 |
+Chiroptera | 60 | bats
+Carnivora | 50 |
+Cetacea | 35 | whales and dolphins
+Artiodactyla | 62 |
+Perissodactyla | 56 |
+Sauropsida | 300 | reptiles, birds included
+Lepidosauria | 250 |
+Squamata | 200 | lizards and snakes
+Serpentes | 110 | snakes
+Testudines | 210 | turtles
+Crocodylia | 90 |
+Aves | 100 | birds
+Passeriformes | 50 | perching birds
+
+# ── land plants
+Embryophyta | 480 |
+Bryophyta | 400 | mosses
+Tracheophyta | 430 | vascular plants
+Polypodiopsida | 400 | ferns
+Spermatophyta | 340 | seed plants
+Pinopsida | 300 | conifers
+Magnoliophyta | 200 | flowering plants
+Poaceae | 80 | grasses
+Orchidaceae | 90 | orchids
+Asteraceae | 80 | daisies
+Fabaceae | 65 | legumes
+Rosaceae | 100 |

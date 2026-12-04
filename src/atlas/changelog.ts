@@ -18,6 +18,16 @@ export const CHANGELOG: readonly ChangelogDay[] = [
 		label: 'December 4, 2026',
 		entries: [
 			{
+				title: 'Gentler zoom when opening a species',
+				details:
+					'Opening a species (from search, Cool species, or a double-click) no longer dives all the way in. The map centres on it and zooms in only far enough to keep the photos of the groups it belongs to, and its links to other species, in view.',
+			},
+			{
+				title: 'A selected species shows its photo and its family line on the map',
+				details:
+					'A selected species now shows its own photo on its cell, rimmed in gold, and the photos of every group it belongs to stay on the map at any zoom. More photos of the species it is linked to are shown, smaller, so more of them fit.',
+			},
+			{
 				title: 'Cool species to discover',
 				details:
 					'A "Cool species" list under the search box (five rows tall, scrolling) has 20 fun facts about remarkable species, from the jabuticaba, whose fruit grows straight out of its trunk, to the immortal jellyfish and a microbe that grows at 122 °C. Pick one to fly to it on the map; its card shows the fact too. The list can be folded away, and on smaller screens it appears when the search is open.',

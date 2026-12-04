@@ -924,7 +924,8 @@ export async function startAtlas(root: HTMLElement) {
 		// (a name stands for its group: pointing at it is pointing at that)
 		const name = nameAt(sx, sy);
 		if (name) return { ...targetOfMedal(name.md), medal: null };
-		// (a partner's photo lies over the others: it stands for its species)
+		// (the selection's own photo stands for it, and a partner's photo, lying over the others, for its species)
+		if (selected && selfDiscAt(sx, sy)) return selected;
 		const pd = partnerAt(sx, sy);
 		if (pd) return { a: pd.rank, b: pd.rank + 1, label: pd.name, sci: null, medal: null, species: true, box: null };
 		const md = medalAt(sx, sy);
@@ -1536,9 +1537,10 @@ export async function startAtlas(root: HTMLElement) {
 		sy: number;
 		r: number;
 	}
-	/** photos asked for on selecting, and at most on each rest of the view after that */
-	const FIRST_BATCH = 40;
-	const VIEW_BATCH = 20;
+	/** photos asked for on selecting, and at most on each rest of the view after that (a few times over: see askForView) */
+	const FIRST_BATCH = 80;
+	const VIEW_BATCH = 40;
+	const VIEW_BATCHES = 6;
 	const partnerDiscs = {
 		stamp: '',
 		partners: [] as SelectionPartner[],
@@ -1606,6 +1608,51 @@ export async function startAtlas(root: HTMLElement) {
 				partnerPhotoOf.set(name, th && th.width > 0 && th.height > 0 && !NOT_A_PORTRAIT.test(file) ? { url: th.source, w: th.width, h: th.height } : null);
 			}
 		}
+	}
+
+	/**
+	 * The selection's own photo on its cell, when it is a species the map has no
+	 * photo of: looked up on Wikipedia like its partners', rimmed in gold. `key`
+	 * is the selection it was looked up for.
+	 */
+	const selfDisc = { key: '', item: null as PartnerDisc | null };
+
+	async function findSelfPhoto(t: Target | null) {
+		const stamp = t ? `${t.a}:${t.b}` : '';
+		if (stamp === selfDisc.key) return;
+		selfDisc.key = stamp;
+		selfDisc.item = null;
+		if (!t || !(t.species || t.b - t.a === 1) || medalByRange.has(`${t.a}:${t.b - t.a}`)) return;
+		const name = t.sci ?? (t.label && t.label !== '…' ? t.label : await speciesNameLoaded(t.a));
+		if (!name || selfDisc.key !== stamp) return;
+		const key = lookupName(name);
+		try {
+			await wikiPhotos([key]);
+		} catch (err) {
+			console.warn('Photo of the selected species unavailable', err);
+			return;
+		}
+		const photo = partnerPhotoOf.get(key);
+		if (selfDisc.key !== stamp || !photo) return;
+		const r0 = t.a;
+		const uv: [number, number, number, number] =
+			photo.w >= photo.h ? [(1 - photo.h / photo.w) / 2, 0, photo.h / photo.w, 1] : [0, 0.3 * (1 - photo.w / photo.h), 1, photo.w / photo.h];
+		selfDisc.item = {
+			order: -1,
+			rank: r0,
+			wx: col[r0] + 0.5 * (row[r0] & 1),
+			wy: row[r0] * SQRT3_2,
+			typeCode: -1,
+			name,
+			url: photo.url,
+			uv,
+			alpha: 0,
+			hover: 0,
+			sx: 0,
+			sy: 0,
+			r: 0,
+		};
+		requestRender();
 	}
 
 	/** Starts afresh for a new selection, asking straight away for its first partners' photos. */
@@ -1680,7 +1727,7 @@ export async function startAtlas(root: HTMLElement) {
 			st.restView = view;
 			st.restBatches = 0;
 		}
-		if (st.restBatches >= 4) return;
+		if (st.restBatches >= VIEW_BATCHES) return;
 		const room = taken.slice();
 		const onScreen = (x: number, y: number) => x > -size && x < cam.vw + size && y > -size && y < cam.vh + size;
 		for (const d of st.items) if (onScreen(d.sx, d.sy)) room.push([d.sx, d.sy, size]);
@@ -1742,7 +1789,8 @@ export async function startAtlas(root: HTMLElement) {
 		const z = cam.view.zoom;
 		const k = 1 - Math.exp(-dt / 110);
 		const kMark = 1 - Math.exp(-dt / 130);
-		const size = (19 + 13 * smoothstep(1.5, 40, z)) * discScale();
+		// (smallish, so that as many fit as can)
+		const size = (16 + 13 * smoothstep(1.5, 40, z)) * discScale();
 		// what they must keep clear of: the photos still shown, and the selection's own cell, where its links meet
 		const taken: [number, number, number][] = [];
 		for (const md of shownMedals) taken.push([md.sx, md.sy, md.rpx]);
@@ -1751,6 +1799,23 @@ export async function startAtlas(root: HTMLElement) {
 			taken.push([(col[r0] + 0.5 * (row[r0] & 1) - cam.view.x) * z + cam.vw / 2, (row[r0] * SQRT3_2 - cam.view.y) * z + cam.vh / 2, 6]);
 		}
 		let animating = false;
+		// the selection's own photo, on its cell (whether or not its links are shown)
+		const self = selfDisc.item;
+		if (self) {
+			const r = (24 + 12 * smoothstep(1.5, 40, z)) * discScale();
+			self.sx = (self.wx - cam.view.x) * z + cam.vw / 2;
+			self.sy = (self.wy - cam.view.y) * z + cam.vh / 2;
+			self.r = r;
+			let want = !!selected && selfDisc.key === `${selected.a}:${selected.b}` && self.sx > -r && self.sx < cam.vw + r && self.sy > -r && self.sy < cam.vh + r;
+			if (want) want = partnerTexOf(self) !== null;
+			if (want) taken.push([self.sx, self.sy, r]);
+			const goal = want ? 1 : 0;
+			if (self.alpha !== goal) {
+				self.alpha += (goal - self.alpha) * k;
+				if (Math.abs(goal - self.alpha) < 0.01) self.alpha = goal;
+				else animating = true;
+			}
+		}
 		for (const d of partnerDiscs.items) {
 			const hGoal = hover?.species && hover.a === d.rank ? 1 : 0;
 			if (d.hover !== hGoal) {
@@ -1783,6 +1848,12 @@ export async function startAtlas(root: HTMLElement) {
 		return animating;
 	}
 
+	/** Whether the selection's own photo (see selfDisc) is at this point of the screen. */
+	function selfDiscAt(sx: number, sy: number): boolean {
+		const d = selfDisc.item;
+		return !!d && d.alpha >= 0.5 && Math.hypot(d.sx - sx, d.sy - sy) <= d.r;
+	}
+
 	function partnerAt(sx: number, sy: number): PartnerDisc | null {
 		for (let i = partnerDiscs.items.length - 1; i >= 0; i--) {
 			const d = partnerDiscs.items[i];
@@ -1793,11 +1864,13 @@ export async function startAtlas(root: HTMLElement) {
 
 	/** rim colour of a partner's photo: that of their link on the map */
 	const rimOf = (typeCode: number): [number, number, number] =>
-		typeCode >= 12 ? [0.38, 0.88, 0.3] : typeCode >= 6 ? [0.98, 0.29, 0.26] : [0.43, 0.91, 0.66];
+		typeCode < 0 ? [0.95, 0.84, 0.52] : typeCode >= 12 ? [0.38, 0.88, 0.3] : typeCode >= 6 ? [0.98, 0.29, 0.26] : [0.43, 0.91, 0.66];
 
 	function drawPartnerDiscs(ratio: number): void {
 		const g = gl!;
 		const shown = partnerDiscs.items.filter((d) => d.alpha > 0.01);
+		// (the selection's own photo last, on top)
+		if (selfDisc.item && selfDisc.item.alpha > 0.01) shown.push(selfDisc.item);
 		if (!shown.length) return;
 		g.useProgram(medalProg);
 		g.bindVertexArray(medalVao);
@@ -1828,7 +1901,7 @@ export async function startAtlas(root: HTMLElement) {
 			one[12] = 0; // a plain round edge
 			one[13] = 0;
 			one[14] = Math.min(shadowReach(2) * discScale(), 0.5 * d.r) * ratio;
-			one[15] = d.hover;
+			one[15] = d.typeCode < 0 ? 1 : d.hover;
 			one[16] = 0.5 / (profileRows || 1); // (row 0 of the web outlines is flat)
 			one[17] = 0;
 			const [cr, cg, cb] = rimOf(d.typeCode);
@@ -2037,14 +2110,29 @@ export async function startAtlas(root: HTMLElement) {
 		loadTiles(tilesAhead);
 	}
 
+	/** The least radius, in CSS pixels on a full-size screen, of a photo on the selection's path shown before its zoom. */
+	const FORCED_MIN = 15;
+
 	function updateMedals(dt: number, now: number): boolean {
 		const z = cam.view.zoom;
 		const scale = discScale();
 		const k = 1 - Math.exp(-dt / 110);
 		const kMark = 1 - Math.exp(-dt / 130);
 		const chosen = selected ? medalByRange.get(`${selected.a}:${selected.b - selected.a}`) : undefined;
-		// while the photos of the selection's partners are on the map, the usual ones make way (all but its own)
+		// while the photos of the selection's partners are on the map, the usual ones make way (all but those on its path)
 		const partnersOn = partnerMode();
+		// The photos on the way down to the selection are shown whatever the zoom.
+		// Before its own zoom one may overlap others, which then make way for it
+		// (and it is drawn at least FORCED_MIN across, so that it can be made out).
+		const early: [number, number, number][] = [];
+		if (selected) {
+			for (const md of pathMedals) {
+				const m = md.m;
+				if (m.b === undefined || z >= m.b) continue;
+				const rpx = Math.max(Math.min(m.r * z, md.cap * scale), Math.min(md.cap, FORCED_MIN) * scale);
+				early.push([(m.x - cam.view.x) * z + cam.vw / 2, (m.y - cam.view.y) * z + cam.vh / 2, rpx]);
+			}
+		}
 		let animating = false;
 		const shown: Medal[] = [];
 		tilesNow = [];
@@ -2052,7 +2140,8 @@ export async function startAtlas(root: HTMLElement) {
 		for (const md of medals) {
 			const m = md.m;
 			if (m.b === undefined) continue; // too large to have a disc of its own
-			if (z < m.b * 0.7 && md.alpha === 0) {
+			const forced = !!selected && pathMedals.has(md);
+			if (!forced && z < m.b * 0.7 && md.alpha === 0) {
 				md.sel = 0; // (out of sight: it takes its mark afresh when it next appears)
 				md.desat = selected && !pathMedals.has(md) ? 1 : 0;
 				md.live = 0;
@@ -2060,13 +2149,14 @@ export async function startAtlas(root: HTMLElement) {
 				continue;
 			}
 			// (its lines in the web run to photos that may be off screen: this is its part in them)
-			const lGoal = z >= m.b ? 1 : 0;
+			const lGoal = z >= m.b || forced ? 1 : 0;
 			if (md.live !== lGoal) {
 				md.live += (lGoal - md.live) * k;
 				if (Math.abs(lGoal - md.live) < 0.01) md.live = lGoal;
 				else animating = true;
 			}
-			const rpx = Math.min(m.r * z, md.cap * scale);
+			let rpx = Math.min(m.r * z, md.cap * scale);
+			if (forced && z < m.b) rpx = Math.max(rpx, Math.min(md.cap, FORCED_MIN) * scale);
 			const sx = (m.x - cam.view.x) * z + cam.vw / 2;
 			const sy = (m.y - cam.view.y) * z + cam.vh / 2;
 			md.sx = sx;
@@ -2074,11 +2164,13 @@ export async function startAtlas(root: HTMLElement) {
 			md.rpx = rpx;
 			// Once the zoom reaches the level a disc was given, it is clear of every
 			// other disc from there on: it appears, and stays.
+			const onScreen = sx > -rpx - 24 && sx < cam.vw + rpx + 24 && sy > -rpx - 24 && sy < cam.vh + rpx + 24;
 			const want =
-				z >= m.b && (!partnersOn || md === ownMedal) && sx > -rpx - 24 && sx < cam.vw + rpx + 24 && sy > -rpx - 24 && sy < cam.vh + rpx + 24;
+				onScreen &&
+				(forced || (z >= m.b && !partnersOn && !early.some(([x, y, r]) => Math.hypot(sx - x, sy - y) < rpx + r + 3)));
 			if (want) shown.push(md);
 			// Fetch a tile a little before its disc is due, and a little beyond the screen's edge.
-			if (m.img && 't' in m.img && !tiles.has(m.key) && (!partnersOn || md === ownMedal)) {
+			if (m.img && 't' in m.img && !tiles.has(m.key) && (!partnersOn || forced)) {
 				const margin = 260;
 				if (want) tilesNow.push(md);
 				else if (sx > -margin && sx < cam.vw + margin && sy > -margin && sy < cam.vh + margin) tilesSoon.push(md);
@@ -2150,10 +2242,13 @@ export async function startAtlas(root: HTMLElement) {
 			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, run);
 			run = 0;
 		};
-		// smallest first, so that the larger groups sit on top
-		for (let i = medals.length - 1; i >= 0; i--) {
-			const md = medals[i];
-			if (md.alpha <= 0.01) continue;
+		// Smallest first, so that the larger groups sit on top; then the photos on
+		// the way down to the selection, outermost first, so that each (shown
+		// before its zoom, it may overlap) sits on the one around it.
+		const order: Medal[] = [];
+		for (let i = medals.length - 1; i >= 0; i--) if (medals[i].alpha > 0.01 && !pathMedals.has(medals[i])) order.push(medals[i]);
+		for (const md of medals) if (md.alpha > 0.01 && pathMedals.has(md)) order.push(md);
+		for (const md of order) {
 			const m = md.m;
 			const r = md.rpx * (0.86 + 0.14 * md.alpha) * (1 + 0.035 * md.hover) * ratio;
 			let tex: WebGLTexture = blankTex;
@@ -2880,15 +2975,62 @@ export async function startAtlas(root: HTMLElement) {
 		syncLayerUi();
 		if (layersOn.has('relationships')) void ensureRelations();
 		findLineage();
+		void findSelfPhoto(t);
 		trailOpen = false;
 		showCard(t, opts?.matchedPhotoIdx ?? 0, opts?.matchedWord ?? '');
 		updateTrail();
 		requestRender();
 	}
 
-	/** Flies to `t`: a group is framed whole beside the card, a single species is brought up as close as the map goes. */
+	/**
+	 * The closest a flight to a species (or a group of a few) comes: near enough
+	 * to make out its cell, far enough to see what it is linked to.
+	 */
+	const CONTEXT_ZOOM = 8;
+
+	/**
+	 * The zoom, centred on (cx, cy), that keeps on screen the photos on the way
+	 * down to `t` (its own, if it has one, and its parents'), as close as
+	 * CONTEXT_ZOOM and never quite as far out as the whole map.
+	 */
+	function contextZoom(t: Target, cx: number, cy: number, inset: [number, number, number, number]): number {
+		const [top, right, bottom, left] = inset;
+		const halfW = (cam.vw - left - right) / 2;
+		const halfH = (cam.vh - top - bottom) / 2;
+		const scale = discScale();
+		let z = CONTEXT_ZOOM;
+		for (const md of medals) {
+			const m = md.m;
+			if (m.b === undefined || m.s > t.a || m.s + m.n < t.b) continue;
+			// (its photo is never larger on screen than its cap)
+			const r = md.cap * scale + 8;
+			const dx = Math.abs(m.x - cx);
+			const dy = Math.abs(m.y - cy);
+			if (dx > 0) z = Math.min(z, Math.max(0, halfW - r) / dx);
+			if (dy > 0) z = Math.min(z, Math.max(0, halfH - r) / dy);
+		}
+		return Math.min(CONTEXT_ZOOM, Math.max(z, homeView().zoom * 1.5));
+	}
+
+	/**
+	 * Flies to `t`. A group is framed whole beside the card. A species, or a
+	 * group too small to frame, is centred and zoomed in only so far that the
+	 * photos of the groups it belongs to, and its links, stay in sight (when it
+	 * is already in sight, a little closer than before).
+	 */
 	function zoomTo(t: Target) {
-		const dest = cam.fit(t.box ?? boxOf(t.a, t.b), 0.06, insetWithCard());
+		const inset = insetWithCard();
+		const box = t.box ?? boxOf(t.a, t.b);
+		let dest = cam.fit(box, 0.06, inset);
+		if (dest.zoom > CONTEXT_ZOOM) {
+			const cx = (box[0] + box[2]) / 2;
+			const cy = (box[1] + box[3]) / 2;
+			const [sx, sy] = cam.toScreen(cx, cy);
+			const inSight = sx > inset[3] && sx < cam.vw - inset[1] && sy > inset[0] && sy < cam.vh - inset[2];
+			const ctx = contextZoom(t, cx, cy, inset);
+			const zoom = inSight ? Math.min(dest.zoom, Math.max(ctx, cam.view.zoom * 1.6)) : ctx;
+			dest = { x: cx - (inset[3] - inset[1]) / 2 / zoom, y: cy - (inset[0] - inset[2]) / 2 / zoom, zoom };
+		}
 		setHover(null);
 		hideTip();
 		cam.flyTo(dest, performance.now());

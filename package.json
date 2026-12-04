@@ -17,6 +17,7 @@
     "atlas:relations": "node --max-old-space-size=8192 scripts/fetch-relations.mjs",
     "atlas:time": "node --max-old-space-size=8192 scripts/fetch-time.mjs",
     "atlas:fossil-photos": "node --max-old-space-size=8192 scripts/fetch-fossil-photos.mjs",
+    "atlas:names": "node --max-old-space-size=8192 scripts/fetch-common-names.mjs",
     "atlas:build": "node --max-old-space-size=8192 scripts/build-atlas.mjs",
     "atlas:upload": "node scripts/upload.mjs"
   },

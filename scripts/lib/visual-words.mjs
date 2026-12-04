@@ -402,6 +402,21 @@ export const VISUAL_WORDS = [
 	'macro',
 ];
 
+/**
+ * The words above that are a kind of living thing ("lion", "moth", "orchid"),
+ * not a part of one, a pattern, a colour or a place: the whole animals (but not
+ * the life stages that are no creature's name), and the plants, fungi and
+ * microbes listed here. The search takes a name that ends in one of these for
+ * that kind of thing (a mountain lion is a lion), where a cat's claw is only
+ * something named after a claw. See "Everyday names" in scripts/README.md.
+ */
+export const KIND_WORDS = new Set([
+	...VISUAL_WORDS.slice(VISUAL_WORDS.indexOf('bird'), VISUAL_WORDS.indexOf('tardigrade') + 1).filter((w) => w !== 'chrysalis' && w !== 'cocoon'),
+	...['flower', 'orchid', 'lily', 'daisy', 'sunflower', 'rose', 'poppy', 'lotus', 'water lily', 'cactus', 'succulent', 'fern', 'palm', 'grass', 'bamboo', 'wheat'],
+	...['moss', 'lichen', 'algae', 'seaweed', 'kelp', 'mushroom', 'bracket fungus', 'cup fungus', 'morel', 'mold', 'slime mold', 'diatom', 'bacteria'],
+]);
+for (const word of KIND_WORDS) if (!VISUAL_WORDS.includes(word)) throw new Error(`KIND_WORDS: "${word}" is not one of VISUAL_WORDS`);
+
 export const SYNONYMS = {
 	claws: 'claw',
 	clawed: 'claw',

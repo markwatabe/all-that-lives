@@ -119,8 +119,11 @@ node --max-old-space-size=8192 scripts/fetch-time.mjs
 # 3e. Photos for the maps of the past: the Wikipedia lead image of each fossil group and species.
 node --max-old-space-size=8192 scripts/fetch-fossil-photos.mjs
 
+# 3f. Gather the everyday names of species and groups (iNaturalist, Wikidata), for the search. Cached; half an hour the first time.
+node --max-old-space-size=8192 scripts/fetch-common-names.mjs
+
 # 4. Bake the maps (today's and each of the past): cell colours, borders, clade tables, species names and dates,
-#    photo positions, search index & embeddings, relationships. --era=<id> bakes just one.
+#    photo positions, search index & embeddings, everyday names, relationships. --era=<id> bakes just one.
 node --max-old-space-size=8192 scripts/build-atlas.mjs
 
 # 5. Push the photos to the storage bucket (see "Where the photos live").
@@ -130,7 +133,8 @@ node scripts/upload.mjs --dry-run
 Steps 1 to 3 only need re-running when the photo choices change (step 3 alone
 when only a close-up in `details.txt` has). Step 4 takes about a minute for all
 four maps and must follow any change to `curated.txt`, `lib/color.mjs`, the
-photos, `time-curated.txt` or `clade-ages.txt`. Step 5 follows any run of step 3.
+photos, `time-curated.txt` or `clade-ages.txt`, and any run of steps 3c to 3f.
+Step 5 follows any run of step 3.
 
 Step 3 writes the photo it used for each group into `picks.txt`, so a choice
 stays put even if a later search returns different results. After changing a
@@ -152,7 +156,7 @@ result.
 | `.cache/` | API responses, downloaded source images, contact sheets. Safe to delete. |
 | `bucket/tol/img/` | Output of step 3, and the local mirror of the storage bucket (not in git): `hero/*.webp` (384 px: a crop of the group's photo, or its collage) and `atlas-N.webp` (128 px thumbnails of the same) for the curated groups, `t/<ott id>.webp` (160 px tiles) for the long tail. |
 | `upload.mjs`, `lib/s3.mjs` | Step 5: make the storage bucket match `bucket/`. The small S3 client signs its own requests, so nothing needs installing. |
-| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, species' dates (`ages/`) and clades' (`clade-ages.bin.gz`), photo positions, the zoom each photo appears at, credits, and `relations.bin.gz`. Today's map is here; each map of the past is the same set of files in `era/<id>/`. |
+| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, species' dates (`ages/`) and clades' (`clade-ages.bin.gz`), photo positions, the zoom each photo appears at, credits, `relations.bin.gz`, and for the search the everyday names (`common/`) and where the species of a genus are when it is not one branch of the tree (`genera.json.gz`). Today's map is here; each map of the past is the same set of files in `era/<id>/`. |
 | `relations.schema.json` | JSON Schema defining the canonical species-to-species relationship dataset (`scripts/relations.json.gz`). |
 | `relations-curated.txt` | Hand-kept landmark symbiotic and parasitic species pairs merged into the harvested relationship dataset. |
 | `relations-diet.txt` | Hand-kept diet edges (eater → food, type `eats`), starting with 100 species humans regularly eat. |
@@ -163,7 +167,9 @@ result.
 | `fossil-photos.json` | Written by step 3e: the Wikipedia lead image, its licence and author, of each fossil group and species on a map of the past. |
 | `lib/time.mjs` | Which species are extinct, the dating model, and the tree as it stood at a moment in the past. |
 | `lib/continents.mjs` | Chooses each continent's stretch of the curve and its place on the map (see above). |
-| `src/atlas/shared/` | Code the build and the page both run: the curve layout (given where each landmass lies), and the rules for how large a photo is drawn. |
+| `common-names.json.gz` | Written by step 3f: the everyday names of the species and groups that have one, and how well known each is. See "Everyday names". |
+| `lib/common-names.mjs` | Where on the map a species lies that the tree splits into subspecies or strains, with no node of its own. |
+| `src/atlas/shared/` | Code the build and the page both run: the curve layout (given where each landmass lies), the rules for how large a photo is drawn, and how an everyday name is cut into words and filed for the search. |
 
 ## Photos and licences
 
@@ -353,6 +359,93 @@ time the view comes to rest, for the partners on screen that have room for a
 photo, so zooming in brings out more. Each photo sits on its partner's cell
 with a rim in the colour of their link, and clicking one selects that species.
 If Wikipedia has nothing, the usual photos stay.
+
+## Everyday names
+
+The tree knows a species by its scientific name alone, and of its 210,000
+groups some 2,400 have a label: those in `curated.txt`, and the ones Wikidata
+had a name for when step 1 asked after their photos. Step 3f
+(`fetch-common-names.mjs`) gathers the names people use for the rest, so that
+the search finds the jabuticaba, the narwhal and the common dandelion:
+
+- **iNaturalist's taxonomy export** has about 310,000 English names of 210,000
+  species and groups, kept by its community of naturalists, each taxon's usual
+  name first. Up to eight names of a taxon are taken.
+- **Wikidata** adds the other names and spellings a species goes by: the
+  English label and aliases of the item that carries the taxon's iNaturalist
+  id (P3151), up to six more. iNaturalist has "Jaboticaba"; Wikidata has
+  "Jabuticaba" as well. An alias that the tree or the Open Tree Taxonomy knows
+  as a scientific name ("Myrciaria cauliflora", which the jabuticaba used to
+  be) is kept and marked as one: the search finds the species by it, and shows
+  it in italics. The number of the item's sitelinks (the Wikipedias and sister
+  sites with a page on it) says how well known the species is: 274 for the
+  lion, 53 for the jabuticaba, a handful for most beetles.
+
+Wikidata's names are looser than iNaturalist's, and are sifted. Codes, emoji,
+names in other scripts and notes ("erroneous concept of...") are left out. So
+is an alias that is just one of the search's words for something seen in a
+photograph (`lib/visual-words.mjs`): it has "Shell" for a Galápagos finch,
+which would come first whenever shells were searched for. And Wikidata keeps a
+few of the most familiar creatures apart from their taxon: "dog" is one item,
+with pages on 333 sites, and Canis familiaris another, with 7. The two are
+tied by "taxon known by this common name" (P13176); the everyday item's fame
+goes to the taxon, and its names too when the taxon is one kind of creature
+(dog) and not a group of them (whale, said of several families).
+
+**Which node of the tree.** An iNaturalist taxon is the node that bears its
+scientific name, or that the Open Tree Taxonomy lists that name as a synonym of
+(its "Canis familiaris" is the tree's "Canis lupus familiaris"). One name
+serves in two kingdoms more often than one would think (Bidens is a genus of
+daisies and a genus of hawks), so a node counts only if some group that
+iNaturalist places the taxon in (its genus, family, order, class, phylum or
+kingdom) is around it on the tree as well. A species that the tree splits into
+subspecies or strains without a node of its own (Escherichia coli) is taken to
+be wherever the most of those lie side by side. About four in five of
+iNaturalist's named taxa are found, 278,000 names of 164,000 species and
+groups in all. The rest are mostly subspecies, varieties and hybrids that the
+tree does not have, and familiar groups that are not one branch of it (below);
+`.cache/names/left-out.tsv` lists them, and why.
+
+**Filed for the search.** Step 4 files the names under their words, in
+`common/<two letters>.json.gz`: each holds the names with a word that begins
+with those letters. A name is filed under its first word always, and under a
+later word only if it is among the 120 best known names with that word ("moth"
+is in four thousand names, and the search shows thirty results). The page
+fetches the file for the first word being typed, and for the last when there
+are several: a few kilobytes for most beginnings, about 200 for the commonest
+(`co`, `ca`, `ma`), 9 MB for a whole map. `search.json.gz` lists which
+files there are. In a file, a taxon's usual name is as written, and any other
+has a mark before it (see `CommonEntry` in `src/atlas/data.ts`).
+
+**In the search** (`src/atlas/search.ts`) a name matches when each word typed
+begins one of its words, give or take a plural or a space ("manatee" finds
+"Manatees", "honeybee" finds "Honey Bee"). The whole name comes first, then
+names that begin with what was typed, then the rest; but how well known a
+species is counts for more than where in its name the words fall, so that
+"dandelion" is the common dandelion before the dandelion rust, and the name a
+species usually goes by counts for more than its others. When nothing well
+known matches, the names one letter away (two, in a long name) are offered as
+well: "narwal", "jabuticab". A name that ends in the words typed is the thing
+itself (a sugar maple) and comes before one that begins with them (a maple
+aphid). A word that the search also takes for something seen in a photograph
+(`lib/visual-words.mjs`) asks first for the photographs: if it is a part or a
+pattern ("claw", "stripes") the names go below them, a cat's claw being a
+vine; if it is a kind of creature ("lion", `KIND_WORDS` there) the names that
+end in it stay (a mountain lion is a lion) and the ones that only begin with
+it (a lionfish) go below. A group pictured from the long tail, found by
+a name that its own label would not have found it by, is shown under the name
+that found it; a hand-picked group keeps the label it was given.
+
+**Genera that are not one branch.** A fifth of all species belong to a genus
+that is not one branch of the synthetic tree, the oaks, the maples and the
+apples among them: the studies the tree is built from place some other genus
+inside it, or some of its species elsewhere. Such a genus has no territory on
+the map, and so no name there: "maple" finds the maples one by one. Its species
+lie under some larger group, with their names stored in full, and
+`genera.json.gz` records, for each chunk of species names, which such genera
+have species in it. That is what leads the search from "Plinia cauliflora" to
+the chunk that holds it; a genus that is a branch is found in the table of
+groups, as before.
 
 ## Time
 

@@ -1058,7 +1058,7 @@ export async function startAtlas(root: HTMLElement) {
 			const text = document.createElement('div');
 			const title = document.createElement('strong');
 			title.textContent = t.label;
-			if (t.species || (!t.sci && !md)) title.className = 'sci';
+			if (!t.sci && (t.species || !md)) title.className = 'sci';
 			text.append(title);
 			if (t.sci && t.sci !== t.label) {
 				const sci = document.createElement('em');
@@ -2745,7 +2745,8 @@ export async function startAtlas(root: HTMLElement) {
 		const dots = card.querySelector<HTMLElement>('.card-dots')!;
 		const jumpBtn = card.querySelector<HTMLButtonElement>('.card-match-jump')!;
 		title.textContent = t.label;
-		title.classList.toggle('sci', t.species || (!md && !t.sci));
+		// (a species found by its everyday name is headed by that, its scientific name beneath)
+		title.classList.toggle('sci', !t.sci && (t.species || !md));
 		sub.replaceChildren();
 		if (t.sci && t.sci !== t.label) {
 			const em = document.createElement('em');
@@ -2811,12 +2812,13 @@ export async function startAtlas(root: HTMLElement) {
 			return;
 		}
 		// Anything else: ask Wikipedia whether it has a picture (and gallery) of it.
-		const name = t.species ? t.label : t.sci || t.label;
+		const name = t.sci || t.label;
 		if (!name) return;
 		const hit = await wikiLookup(name, t.species).catch(() => null);
 		if (token !== cardToken) return;
-		// Wikipedia often files a species under its everyday name: show that too.
-		if (hit?.title && t.species && hit.title.toLowerCase() !== name.toLowerCase()) sub.replaceChildren(hit.title);
+		// Wikipedia often files a species under its everyday name: show that too
+		// (unless the card is headed by one already).
+		if (hit?.title && t.species && !t.sci && hit.title.toLowerCase() !== name.toLowerCase()) sub.replaceChildren(hit.title);
 		const wikiCredit: (string | Node)[] = hit?.page
 			? [extLink(hit.page, 'Wikipedia')]
 			: [extLink(`https://www.gbif.org/species/search?q=${encodeURIComponent(name)}`, 'Look up on GBIF')];
@@ -3445,6 +3447,7 @@ export async function startAtlas(root: HTMLElement) {
 		{
 			getClades: () => ({ clades, unnamed }),
 			loadSpeciesRange,
+			speciesChunk: meta.speciesChunk,
 		},
 		() => {
 			if (!searchDrop.hidden) void runSearch();
@@ -3518,7 +3521,13 @@ export async function startAtlas(root: HTMLElement) {
 
 	function targetOfSearchResult(r: SearchResult): Target {
 		const md = medalByRange.get(`${r.a}:${r.b - r.a}`) ?? null;
-		if (md) return targetOfMedal(md);
+		if (md) {
+			// (a pictured group found by an everyday name other than its label goes by the name that found it)
+			const t = targetOfMedal(md);
+			return r.sci && r.label !== t.label ? { ...t, label: r.label, sci: r.sci } : t;
+		}
+		// (found by a scientific name it used to have: it goes by the one it has now)
+		if (r.latin && r.sci) return { a: r.a, b: r.b, label: r.sci, sci: null, medal: null, species: r.species, box: null };
 		return { a: r.a, b: r.b, label: r.label, sci: r.sci, medal: null, species: r.species, box: null };
 	}
 
@@ -3634,7 +3643,8 @@ export async function startAtlas(root: HTMLElement) {
 			head.className = 'search-head';
 			const titleEl = document.createElement('span');
 			titleEl.className = 'search-title';
-			if (r.species || (!md && !r.sci)) titleEl.classList.add('sci');
+			// (in italics when it is a scientific name: a species or group with no everyday name, or an old name of one)
+			if (r.latin || (!r.sci && (r.species || !md))) titleEl.classList.add('sci');
 			titleEl.textContent = r.label;
 			const countEl = document.createElement('span');
 			countEl.className = 'search-count';

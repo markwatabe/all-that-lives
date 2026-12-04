@@ -102,7 +102,14 @@ export interface SearchIndex {
 	medals: [string, number, number, string | null, string | null, number][];
 	/** [s, n, commonLabel, sci] for unpictured clades with English Wikidata labels */
 	common: [number, number, string, string][];
+	/**
+	 * Which files of everyday names there are (common/<two letters>.json.gz, see
+	 * CommonEntry): their two-letter names, run together.
+	 */
+	shards?: string;
 	words: string[];
+	/** Which of `words` are a kind of living thing ("lion", "orchid") rather than a part, a pattern or a colour: their indices. */
+	kinds?: number[];
 	synonyms: Record<string, number>;
 	/** Per word index: flat triples [medalIdx, scoreU8, photoIdx, ...] */
 	postings: number[][];
@@ -111,6 +118,16 @@ export interface SearchIndex {
 	featuredWords: number[];
 	thresholds: { cos: number; margin: number; z?: number };
 }
+
+/**
+ * A species or group and its everyday names, in a file of common/: [first
+ * species, count, scientific name, how well known (the sitelinks of its
+ * Wikidata item), name, ...]. A file holds the names with a word that begins
+ * with its two letters (see shared/names.js). The usual name of the species is
+ * as written; another of its names has a leading "~", or "=" if it is a
+ * scientific name the species used to go by.
+ */
+export type CommonEntry = [number, number, string, number, ...string[]];
 
 export interface EmbeddingPack {
 	dim: number;

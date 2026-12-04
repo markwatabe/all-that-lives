@@ -20,6 +20,8 @@
 //   data/nodes.bin.gz     every named clade as a leaf interval (for hover and zoom)
 //   data/names.txt.gz     their names, same order
 //   data/species/N.txt.gz species names in map order, in chunks, fetched on hover
+//   data/genera.json.gz   which chunks hold the species of each genus that is not one branch of the tree
+//   data/common/XX.json.gz everyday names of species and groups, filed by the first two letters of their words
 //   data/medallions.json  where each major group's photo sits (a roomy circle inside its
 //                         territory) and the zoom at which it appears
 //   data/more.json.gz     the same for the several thousand smaller groups
@@ -36,10 +38,13 @@ import { loadLife, treeAt } from './lib/time.mjs';
 import { ERAS, eraDataDir, encodeAge } from '../src/atlas/shared/eras.js';
 import { indexTree, resolveCurated } from './lib/curated.mjs';
 import { buildSpeciesResolver } from './lib/species-resolver.mjs';
+import { splitSpecies } from './lib/common-names.mjs';
+import { KIND_WORDS } from './lib/visual-words.mjs';
 import { ANCHORS, mulberry32, oklch } from './lib/color.mjs';
 import { ARRANGEMENT_VERSION, arrangeContinents } from './lib/continents.mjs';
 import { layoutCells, SQRT3_2 } from '../src/atlas/shared/gosper.js';
 import { CONTEXT_SHARE, MIN_RADIUS, clearFrom, discCap } from '../src/atlas/shared/discs.js';
+import { FILLER_WORDS, NAMES_PER_WORD, nameWords, shardOf } from '../src/atlas/shared/names.js';
 import {
 	categoryIndexOf,
 	encodeRelationsBinary,
@@ -733,6 +738,83 @@ sizes.push(gz('nodes.bin.gz', Buffer.concat([header, Buffer.from(varints)])));
 sizes.push(gz('names.txt.gz', Buffer.from(names.join('\n'), 'utf8')));
 sizes.push(gz('clade-ages.bin.gz', Buffer.from(new Uint16Array(cladeAges).buffer)));
 
+// ───────────────────────── everyday names ─────────────────────────
+// The names people use for a species or a group (scripts/common-names.json.gz,
+// gathered by fetch-common-names.mjs), filed for the search under their words:
+// common/<two letters>.json.gz holds every name with a word that begins with
+// those letters, each species or group as [first species, count, scientific
+// name, how well known, name, ...]. Its usual name is as written; any other has
+// a leading "~", or "=" if it is a scientific name it used to go by. A name is
+// filed under its first word always, and under each later word only among the
+// best known names that have it (the search shows a few dozen results, and
+// "moth" is in four thousand names). See "Everyday names" in scripts/README.md.
+rmSync(join(OUT, 'common'), { recursive: true, force: true });
+/** the two-letter beginnings there is a file for */
+let commonShards = [];
+const COMMON_NAMES = join(ROOT, 'scripts/common-names.json.gz');
+if (existsSync(COMMON_NAMES)) {
+	const { taxa } = JSON.parse(gunzipSync(readFileSync(COMMON_NAMES)).toString('utf8'));
+	// Where each is on this map: a node of the tree by its id, or (a species the
+	// tree splits into subspecies or strains) wherever the most of those lie together.
+	const split = new Set(taxa.filter((t) => typeof t[0] === 'string').map((t) => t[0]));
+	const runs = split.size ? splitSpecies(N, (rank) => tree.label(leafAt[rank]).name, split) : new Map();
+	const entries = []; // [first species, count, scientific name, how well known, name, ...]
+	for (const [key, known, ...names] of taxa) {
+		const marked = names.map((name, k) => (k === 0 || name.startsWith('=') ? name : `~${name}`));
+		if (typeof key === 'number') {
+			const id = index.byOtt.get(key);
+			if (id !== undefined) entries.push([start[id], tips[id], tree.label(id).name, known, ...marked]);
+		} else if (runs.has(key)) entries.push([...runs.get(key), key, known, ...marked]);
+	}
+	entries.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+
+	const filed = new Map(); // two letters -> entry -> its names filed there
+	const put = (word, k, name) => {
+		const key = shardOf(word);
+		if (!key) return;
+		let shard = filed.get(key);
+		if (!shard) filed.set(key, (shard = new Map()));
+		const names = shard.get(k);
+		if (!names) shard.set(k, [name]);
+		else if (!names.includes(name)) names.push(name);
+	};
+	const later = new Map(); // word -> the names that have it after their first word
+	let nameCount = 0;
+	entries.forEach((e, k) => {
+		for (const name of e.slice(4)) {
+			nameCount++;
+			const words = nameWords(name.replace(/^[=~]/, ''));
+			if (!words.length) continue;
+			put(words[0], k, name);
+			for (const word of new Set(words.slice(1))) {
+				if (word.length < 3 || word === words[0] || FILLER_WORDS.has(word)) continue;
+				const list = later.get(word);
+				if (list) list.push([k, name]);
+				else later.set(word, [[k, name]]);
+			}
+		}
+	});
+	for (const [word, list] of later) {
+		list.sort((p, q) => entries[q[0]][3] - entries[p[0]][3] || p[1].length - q[1].length || (p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0) || p[0] - q[0]);
+		for (const [k, name] of list.slice(0, NAMES_PER_WORD)) put(word, k, name);
+	}
+	if (filed.size) mkdirSync(join(OUT, 'common'), { recursive: true });
+	let commonBytes = 0;
+	let largest = 0;
+	for (const [key, shard] of filed) {
+		const rows = [...shard].sort((p, q) => p[0] - q[0]).map(([k, names]) => [...entries[k].slice(0, 4), ...names]);
+		const buf = gzipSync(Buffer.from(JSON.stringify(rows)), { level: 9 });
+		writeFileSync(join(OUT, 'common', `${key}.json.gz`), buf);
+		commonBytes += buf.length;
+		largest = Math.max(largest, buf.length);
+	}
+	commonShards = [...filed.keys()].sort();
+	log(
+		`everyday names: ${nameCount} names of ${entries.length} species and groups on this map, in ${commonShards.length} files ` +
+			`(${(commonBytes / 1048576).toFixed(1)} MB, the largest ${(largest / 1024).toFixed(0)} KB)`,
+	);
+}
+
 // ───────────────────────── search index & embeddings ─────────────────────────
 {
 	const M = medallions.length;
@@ -858,7 +940,11 @@ sizes.push(gz('clade-ages.bin.gz', Buffer.from(new Uint16Array(cladeAges).buffer
 				JSON.stringify({
 					medals: searchMedals,
 					common,
+					// the files of everyday names there are (common/<two letters>.json.gz), run together
+					shards: commonShards.join(''),
 					words,
+					// which of the words are a kind of living thing ("lion"), not a part or a pattern ("claw")
+					kinds: words.flatMap((w, i) => (KIND_WORDS.has(w) ? [i] : [])),
 					synonyms,
 					postings,
 					medalWords,
@@ -884,19 +970,36 @@ const cladeName = (id) => {
 	}
 	return v;
 };
+// A species whose genus is not one branch of the tree (the oaks, the maples, a
+// fifth of all species) lies under some larger group, with its name in full.
+// The page finds a species by its genus, so genera.json.gz says, chunk by
+// chunk, which such genera have species there: nothing else leads from
+// "Plinia cauliflora" to the chunk that holds it.
+const GENUS = /^(?:Candidatus )?[A-Z][a-z-]+$/;
+const strayGenera = [];
 for (let c0 = 0, chunk = 0; c0 < N; c0 += SPECIES_CHUNK, chunk++) {
 	const lines = [];
+	const genera = new Set();
 	for (let i = c0; i < Math.min(N, c0 + SPECIES_CHUNK); i++) {
 		const leaf = leafAt[i];
 		const nm = tree.label(leaf).name;
 		const pn = cladeName(tree.namedParent[leaf]);
-		lines.push(nm.startsWith(pn + ' ') ? '~' + nm.slice(pn.length + 1) : nm);
+		if (nm.startsWith(pn + ' ')) {
+			lines.push('~' + nm.slice(pn.length + 1));
+			continue;
+		}
+		lines.push(nm);
+		const words = nm.split(' ');
+		const genus = words[0] === 'Candidatus' && words.length >= 3 ? `${words[0]} ${words[1]}` : words[0];
+		if (words.length >= 2 && GENUS.test(genus)) genera.add(genus);
 	}
+	strayGenera.push([...genera].sort().join('\n'));
 	const buf = gzipSync(Buffer.from(lines.join('\n'), 'utf8'), { level: 9 });
 	writeFileSync(join(OUT, 'species', `${chunk}.txt.gz`), buf);
 	speciesBytes += buf.length;
 }
 sizes.push(`species/* ${(speciesBytes / 1048576).toFixed(1)} MB in ${Math.ceil(N / SPECIES_CHUNK)} chunks`);
+sizes.push(gz('genera.json.gz', Buffer.from(JSON.stringify(strayGenera))));
 
 // ───────────────────────── when each species lived ─────────────────────────
 // In the same chunks as the names: the beginning and end of each species (log

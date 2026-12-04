@@ -1,5 +1,7 @@
 // In-app changelog shown from the top-right Changelog button in src/pages/index.astro.
 // Keep days sorted newest first (YYYY-MM-DD).
+// Same day, related feature: edit today's existing entry rather than adding another.
+// Earlier days are left as they are.
 
 export interface ChangelogEntry {
 	title: string;

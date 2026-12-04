@@ -2942,15 +2942,42 @@ export async function startAtlas(root: HTMLElement) {
 		}
 	}
 
-	/** The card's fun fact, when there is one about its subject (see scripts/fun-facts.txt). */
+	/** The card's fun fact, when there is one about its subject (see scripts/fun-facts.txt), and its video, linked under the credits. */
 	function fillCardFact(t: Target) {
+		const f = factByRange.get(`${t.a}:${t.b - t.a}`);
 		const el = card.querySelector<HTMLElement>('.card-fact');
 		if (el) {
-			const f = factByRange.get(`${t.a}:${t.b - t.a}`);
 			el.textContent = f?.fact ?? '';
 			el.hidden = !f;
 		}
+		const video = card.querySelector<HTMLElement>('.card-video');
+		if (video) {
+			const link = f?.video ? extLink(f.video, 'Watch on YouTube') : '';
+			if (typeof link !== 'string') {
+				link.prepend(youtubeIcon());
+				if (f?.videoBy) link.title = `A video by ${f.videoBy}, on YouTube`;
+			}
+			video.replaceChildren(link, ...(link && f?.videoBy ? [' · ', f.videoBy] : []));
+			video.hidden = !link;
+		}
 		markFact();
+	}
+
+	/** YouTube's play button, in its red. */
+	function youtubeIcon(): SVGSVGElement {
+		const NS = 'http://www.w3.org/2000/svg';
+		const svg = document.createElementNS(NS, 'svg');
+		svg.setAttribute('viewBox', '0 0 20 14');
+		svg.setAttribute('width', '16');
+		svg.setAttribute('height', '11');
+		svg.setAttribute('aria-hidden', 'true');
+		const back = document.createElementNS(NS, 'rect');
+		for (const [k, v] of Object.entries({ width: '20', height: '14', rx: '3.6', fill: '#ff0033' })) back.setAttribute(k, v);
+		const play = document.createElementNS(NS, 'path');
+		play.setAttribute('d', 'M8 4v6l5.2-3z');
+		play.setAttribute('fill', '#fff');
+		svg.append(back, play);
+		return svg;
 	}
 
 	/** The card's line about when its subject lived. */
@@ -3950,6 +3977,9 @@ export async function startAtlas(root: HTMLElement) {
 		s: number;
 		n: number;
 		era?: string;
+		/** a YouTube video about the species, and the channel that made it */
+		video?: string;
+		videoBy?: string;
 	}
 	const factsBox = root.querySelector<HTMLElement>('.facts')!;
 	const factsHead = factsBox.querySelector<HTMLButtonElement>('.facts-head')!;

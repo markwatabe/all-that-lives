@@ -32,7 +32,7 @@ export const CHANGELOG: readonly ChangelogDay[] = [
 			{
 				title: 'Cool species to discover',
 				details:
-					'A "Cool species" list under the search box (five rows tall, scrolling) has 20 fun facts about remarkable species, from the jabuticaba, whose fruit grows straight out of its trunk, to the immortal jellyfish and a microbe that grows at 122 °C. Pick one to fly to it on the map; its card shows the fact too. The list can be folded away, and on smaller screens it appears when the search is open.',
+					'A "Cool species" list under the search box (five rows tall, scrolling) has 20 fun facts about remarkable species, from the jabuticaba, whose fruit grows straight out of its trunk, to the immortal jellyfish and a microbe that grows at 122 °C. Pick one to fly to it on the map; its card shows the fact too, and for nearly all of them a YouTube video about the species, linked under Wikipedia. The list can be folded away, and on smaller screens it appears when the search is open.',
 			},
 			{
 				title: 'Improved search across everyday and scientific names',

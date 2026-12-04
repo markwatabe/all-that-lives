@@ -7,10 +7,10 @@
 // names) rather than the tree, so it takes a few seconds; build-atlas.mjs runs
 // it after baking every era. For each era it writes data/…/facts.json:
 //
-//   [{ title, sci, fact, s, n, era? }, …]
+//   [{ title, sci, fact, s, n, era?, video?, videoBy? }, …]
 //
 // in the order of fun-facts.txt, where s and n are the species' first cell and
-// cell count. A species missing from a map of the past is given where it is on
+// cell count, and video (with the channel that made it) is a YouTube link. A species missing from a map of the past is given where it is on
 // today's map, with era "now", so the page can go there instead.
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,9 @@ import { ERAS, eraDataDir } from '../src/atlas/shared/eras.js';
 const ROOT = new URL('../', import.meta.url).pathname;
 const SOURCE = join(ROOT, 'scripts/fun-facts.txt');
 
-/** @typedef {{ title: string, sci: string, fact: string }} Fact */
+/** @typedef {{ title: string, sci: string, fact: string, video?: string, videoBy?: string }} Fact */
+
+const YOUTUBE = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/;
 
 /** @returns {Fact[]} */
 function readFacts() {
@@ -32,9 +34,12 @@ function readFacts() {
 			const text = line.trim();
 			if (!text || text.startsWith('#')) return;
 			const parts = text.split('|').map((p) => p.trim());
-			if (parts.length !== 3 || parts.some((p) => !p)) throw new Error(`fun-facts.txt line ${i + 1}: expected "Scientific name | Title | Fact"`);
-			const [sci, title, fact] = parts;
-			facts.push({ sci, title, fact });
+			if ((parts.length !== 3 && parts.length !== 5) || parts.some((p) => !p)) {
+				throw new Error(`fun-facts.txt line ${i + 1}: expected "Scientific name | Title | Fact", then optionally "| YouTube video | Who made it"`);
+			}
+			const [sci, title, fact, video, videoBy] = parts;
+			if (video && !YOUTUBE.test(video)) throw new Error(`fun-facts.txt line ${i + 1}: the video should be https://www.youtube.com/watch?v=…`);
+			facts.push(video ? { sci, title, fact, video, videoBy } : { sci, title, fact });
 		});
 	return facts;
 }
@@ -139,15 +144,16 @@ for (const era of ERAS) {
 	const missing = [];
 	for (const f of facts) {
 		const here = places.get(f.sci.toLowerCase());
+		const video = f.video ? { video: f.video, videoBy: f.videoBy } : {};
 		if (era.id === 'now') {
 			if (!here) throw new Error(`fun-facts.txt: "${f.sci}" is not on today's map`);
 			now.set(f.sci, here);
 		}
-		if (here) out.push({ title: f.title, sci: f.sci, fact: f.fact, s: here[0], n: here[1] });
+		if (here) out.push({ title: f.title, sci: f.sci, fact: f.fact, s: here[0], n: here[1], ...video });
 		else {
 			missing.push(f.sci);
 			const [s, n] = now.get(f.sci);
-			out.push({ title: f.title, sci: f.sci, fact: f.fact, s, n, era: 'now' });
+			out.push({ title: f.title, sci: f.sci, fact: f.fact, s, n, era: 'now', ...video });
 		}
 	}
 	writeFileSync(join(dir, 'facts.json'), JSON.stringify(out));

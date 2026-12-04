@@ -78,6 +78,7 @@ const description =
 						<p class="card-fact" hidden></p>
 						<div class="card-relations" hidden></div>
 						<div class="card-credit"></div>
+						<p class="card-video" hidden></p>
 					</div>
 				</article>
 			</nav>
@@ -1304,6 +1305,25 @@ const description =
 	}
 	.atlas .card-credit:empty {
 		display: none;
+	}
+	/* a fun fact's video, linked under the credits */
+	.atlas .card-video {
+		margin-top: 6px;
+		color: #8e97aa;
+		font-size: 11.5px;
+		line-height: 1.4;
+	}
+	.atlas .card-video[hidden] {
+		display: none;
+	}
+	.atlas .card-video a {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-weight: 600;
+	}
+	.atlas .card-video svg {
+		flex: none;
 	}
 	/* a collage's credits: a line for each photo in it, folded away until asked for */
 	.atlas .card-credit summary {

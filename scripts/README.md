@@ -171,7 +171,7 @@ result.
 | `lib/time.mjs` | Which species are extinct, the dating model, and the tree as it stood at a moment in the past. |
 | `lib/continents.mjs` | Chooses each continent's stretch of the curve and its place on the map (see above). |
 | `common-names.json.gz` | Written by step 3f: the everyday names of the species and groups that have one, and how well known each is. See "Everyday names". |
-| `fun-facts.txt` | Kept by hand. One fun fact per species (`Scientific name \| Title \| Fact`), listed under the search box in the order of the file and shown on the species' card. |
+| `fun-facts.txt` | Kept by hand. One fun fact per species (`Scientific name \| Title \| Fact`, then optionally `\| YouTube video \| Who made it`), listed under the search box in the order of the file and shown on the species' card, with the video linked under its Wikipedia link. |
 | `build-facts.mjs` | Step 4b: finds each species of `fun-facts.txt` on every era's baked map (by its scientific name, or one it used to go by) and writes `facts.json` beside the rest of that era's data. A species missing from a map of the past is given its place on today's map instead, so the page goes there. Fails if one is missing from today's map. |
 | `lib/common-names.mjs` | Where on the map a species lies that the tree splits into subspecies or strains, with no node of its own. |
 | `src/atlas/shared/` | Code the build and the page both run: the curve layout (given where each landmass lies), the rules for how large a photo is drawn, and how an everyday name is cut into words and filed for the search. |

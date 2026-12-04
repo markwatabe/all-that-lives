@@ -1,5 +1,6 @@
 ---
 import BaseHead from '../components/BaseHead.astro';
+import { CHANGELOG } from '../atlas/changelog';
 import { LAYERS } from '../atlas/layers';
 import { ERAS, TIMELINE_BANDS, TIMELINE_TICKS, timelineX } from '../atlas/shared/eras.js';
 
@@ -82,6 +83,15 @@ const description =
 			<!-- Keyboard route to the major groups: each button shows itself when focused. -->
 			<nav class="jump" aria-label="Jump to a major group"></nav>
 			<div class="tip"></div>
+
+			<button type="button" class="changelog-btn" data-act="changelog" aria-haspopup="dialog" aria-expanded="false" aria-label="Changelog" title="Changelog">
+				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+					<path d="M2.6 5.2A5.8 5.8 0 1 1 2.2 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+					<path d="M2.3 2.7v2.7H5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+					<path d="M8 4.8v3.4l2.3 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+				</svg>
+				<span class="changelog-btn-label">Changelog</span>
+			</button>
 
 			<div class="search" role="search">
 				<div class="search-bar">
@@ -277,6 +287,41 @@ const description =
 				<p><a href="/studies/">Compare illustration styles for broad groups ↗</a></p>
 				<ul class="credits"><li>Loading photo credits…</li></ul>
 			</aside>
+
+			<div class="changelog-backdrop" hidden>
+				<section class="changelog-dialog" role="dialog" aria-modal="true" aria-labelledby="changelog-title">
+					<header class="changelog-head">
+						<div>
+							<h2 id="changelog-title" class="changelog-title">Changelog</h2>
+							<p class="changelog-sub">Recent updates to All That Lives</p>
+						</div>
+						<button type="button" class="card-close changelog-close" data-act="close-changelog" aria-label="Close changelog">
+							<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"
+								><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg
+							>
+						</button>
+					</header>
+					<div class="changelog-body">
+						{
+							CHANGELOG.map((day) => (
+								<section class="changelog-day">
+									<h3 class="changelog-date">
+										<time datetime={day.date}>{day.label}</time>
+									</h3>
+									<ul class="changelog-entries">
+										{day.entries.map((entry) => (
+											<li>
+												<strong>{entry.title}</strong>
+												<p>{entry.details}</p>
+											</li>
+										))}
+									</ul>
+								</section>
+							))
+						}
+					</div>
+				</section>
+			</div>
 
 			<div class="loading" data-state="loading" role="status">
 				<span class="loading-mark" aria-hidden="true"></span>
@@ -868,11 +913,11 @@ const description =
 	.atlas .controls .edges {
 		margin-bottom: 8px;
 	}
-	/* ── layers: a bar of switches at the top, between the trail and the search ── */
+	/* ── layers: a bar of switches at the top, between the trail and the top-right controls ── */
 	.atlas .layers {
 		position: absolute;
 		top: 12px;
-		right: calc(26px + min(332px, 100vw - 292px));
+		right: 474px;
 		left: 276px;
 		z-index: 2;
 		display: flex;
@@ -882,7 +927,7 @@ const description =
 		pointer-events: none;
 	}
 	/* (too narrow between the trail and the search: under the search instead) */
-	@media (min-width: 641px) and (max-width: 920px) {
+	@media (min-width: 641px) and (max-width: 1120px) {
 		.atlas .layers {
 			top: 58px;
 			right: 14px;
@@ -1005,6 +1050,7 @@ const description =
 	}
 	.atlas .card[hidden],
 	.atlas .panel[hidden],
+	.atlas .changelog-backdrop[hidden],
 	.atlas .card-photo[hidden],
 	.atlas .card-nav[hidden],
 	.atlas .card-dots[hidden],
@@ -1271,7 +1317,37 @@ const description =
 		background: rgba(4, 7, 12, 0.6);
 		color: #fff;
 	}
-	/* ── top-right search ── */
+	/* ── top-right changelog trigger & search ── */
+	.atlas .changelog-btn {
+		position: absolute;
+		top: 12px;
+		right: 354px;
+		z-index: 3;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		height: 38px;
+		padding: 0 13px 0 11px;
+		border: 1px solid var(--hair);
+		border-radius: 999px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+		box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+		color: var(--ink-soft);
+		font-size: 12.5px;
+		font-weight: 600;
+		white-space: nowrap;
+		transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+	}
+	.atlas .changelog-btn:hover {
+		background: rgba(32, 41, 62, 0.92);
+		color: var(--ink);
+	}
+	.atlas .changelog-btn[aria-expanded='true'] {
+		border-color: rgba(243, 214, 132, 0.48);
+		color: #f5f1e8;
+	}
 	.atlas .search {
 		position: absolute;
 		top: 12px;
@@ -1563,6 +1639,101 @@ const description =
 		overflow-wrap: anywhere;
 	}
 
+	/* ── changelog dialog ── */
+	.atlas .changelog-backdrop {
+		position: absolute;
+		inset: 0;
+		z-index: 6;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+		background: rgba(6, 9, 16, 0.56);
+		-webkit-backdrop-filter: blur(4px);
+		backdrop-filter: blur(4px);
+	}
+	.atlas .changelog-dialog {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		width: min(520px, calc(100vw - 24px));
+		max-height: min(76vh, 640px);
+		overflow: hidden;
+		border: 1px solid var(--hair);
+		border-radius: 16px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(16px);
+		backdrop-filter: blur(16px);
+		box-shadow: 0 18px 56px rgba(0, 0, 0, 0.58);
+		user-select: text;
+		-webkit-user-select: text;
+	}
+	.atlas .changelog-head {
+		display: flex;
+		flex: none;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 16px 46px 12px 18px;
+		border-bottom: 1px solid var(--hair);
+	}
+	.atlas .changelog-close {
+		top: 14px;
+		right: 14px;
+	}
+	.atlas .changelog-title {
+		margin: 0;
+		color: #f5f1e8;
+		font-size: 17px;
+		font-weight: 700;
+		line-height: 1.25;
+	}
+	.atlas .changelog-sub {
+		margin-top: 2px;
+		color: var(--ink-soft);
+		font-size: 12.5px;
+	}
+	.atlas .changelog-body {
+		flex: 1;
+		padding: 14px 18px 18px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.atlas .changelog-day + .changelog-day {
+		margin-top: 18px;
+		padding-top: 16px;
+		border-top: 1px solid rgba(255, 255, 255, 0.08);
+	}
+	.atlas .changelog-date {
+		margin: 0 0 10px;
+		color: #f3d684;
+		font-size: 11.5px;
+		font-weight: 650;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	.atlas .changelog-entries {
+		display: flex;
+		flex-direction: column;
+		gap: 11px;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.atlas .changelog-entries li strong {
+		display: block;
+		color: #f5f1e8;
+		font-size: 13.5px;
+		font-weight: 600;
+		line-height: 1.35;
+	}
+	.atlas .changelog-entries li p {
+		margin-top: 3px;
+		color: #d5d0c5;
+		font-size: 13px;
+		line-height: 1.5;
+	}
+
 	/* ── loading ── */
 	.atlas .loading {
 		position: absolute;
@@ -1631,7 +1802,7 @@ const description =
 			z-index: 2;
 			flex-direction: row;
 			gap: 10px;
-			max-width: calc(100% - 56px);
+			max-width: calc(100% - 100px);
 			padding: 4px;
 			overflow: auto hidden;
 			border-radius: 999px;
@@ -1721,6 +1892,20 @@ const description =
 		}
 		.atlas .card-match-jump {
 			display: none;
+		}
+		.atlas .changelog-btn {
+			top: 6px;
+			right: 50px;
+			justify-content: center;
+			width: 38px;
+			height: 38px;
+			padding: 0;
+		}
+		.atlas .changelog-btn-label {
+			display: none;
+		}
+		.atlas .changelog-dialog {
+			max-height: 80vh;
 		}
 		.atlas .search:not(.open) {
 			top: 6px;

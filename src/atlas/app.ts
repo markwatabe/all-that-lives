@@ -274,6 +274,9 @@ export async function startAtlas(root: HTMLElement) {
 	const callouts = root.querySelector<HTMLElement>('.callouts')!;
 	const leaders = root.querySelector<SVGSVGElement>('.callouts svg')!;
 	const panel = root.querySelector<HTMLElement>('.panel')!;
+	const changelogBtn = root.querySelector<HTMLButtonElement>('.changelog-btn')!;
+	const changelogBackdrop = root.querySelector<HTMLElement>('.changelog-backdrop')!;
+	const changelogClose = root.querySelector<HTMLButtonElement>('.changelog-close')!;
 	const loading = root.querySelector<HTMLElement>('.loading')!;
 
 	// Photos come from a storage bucket (the page says which); the map data comes with the site.
@@ -3087,7 +3090,7 @@ export async function startAtlas(root: HTMLElement) {
 		// opening view, the one these places are worked out for, that is all there is of it.
 		const origin = root.getBoundingClientRect();
 		const taken: Rect[] = [];
-		for (const el of root.querySelectorAll<HTMLElement>('.path li:first-child, .controls, .info-btn, .search-bar, .layers-bar, .timeline')) {
+		for (const el of root.querySelectorAll<HTMLElement>('.path li:first-child, .controls, .info-btn, .changelog-btn, .search-bar, .layers-bar, .timeline')) {
 			const r = el.getBoundingClientRect();
 			if (r.width && r.height) taken.push({ x0: r.left - origin.left - 8, y0: r.top - origin.top - 8, x1: r.right - origin.left + 8, y1: r.bottom - origin.top + 8 });
 		}
@@ -3416,7 +3419,7 @@ export async function startAtlas(root: HTMLElement) {
 	root.addEventListener(
 		'wheel',
 		(e) => {
-			if (e.target instanceof Element && e.target.closest('.panel, .trail, .search')) return;
+			if (e.target instanceof Element && e.target.closest('.panel, .trail, .search, .changelog-backdrop')) return;
 			e.preventDefault();
 			const p = local(e);
 			// Trackpad pinches arrive as ctrl+wheel with small deltas; mouse wheels as big steps.
@@ -3703,7 +3706,24 @@ export async function startAtlas(root: HTMLElement) {
 		appendFar();
 	}
 
+	function setChangelogOpen(open: boolean) {
+		changelogBackdrop.hidden = !open;
+		changelogBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+		if (open) {
+			panel.hidden = true;
+			closeSearch(true);
+			changelogClose.focus();
+		} else if (document.activeElement && changelogBackdrop.contains(document.activeElement)) {
+			changelogBtn.focus();
+		}
+	}
+
+	changelogBackdrop.addEventListener('click', (e) => {
+		if (e.target === changelogBackdrop) setChangelogOpen(false);
+	});
+
 	function openSearch() {
+		if (!changelogBackdrop.hidden) setChangelogOpen(false);
 		searchRoot.classList.add('open');
 		searchDrop.hidden = false;
 		void searchEngine.warmup().then(() => {
@@ -3788,9 +3808,12 @@ export async function startAtlas(root: HTMLElement) {
 			else if (act === 'out') zoomBy(1 / 1.8);
 			else if (act === 'home') goHome();
 			else if (act === 'info') {
+				if (!changelogBackdrop.hidden) setChangelogOpen(false);
 				panel.hidden = !panel.hidden;
 				if (!panel.hidden) fillCredits();
 			} else if (act === 'close-info') panel.hidden = true;
+			else if (act === 'changelog') setChangelogOpen(changelogBackdrop.hidden);
+			else if (act === 'close-changelog') setChangelogOpen(false);
 			else if (act === 'close-card') deselect();
 			else if (act === 'card-prev') {
 				e.stopPropagation();
@@ -3815,6 +3838,13 @@ export async function startAtlas(root: HTMLElement) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			openSearch();
+			return;
+		}
+		if (!changelogBackdrop.hidden) {
+			if (e.key === 'Escape') {
+				e.preventDefault();
+				setChangelogOpen(false);
+			}
 			return;
 		}
 		if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;

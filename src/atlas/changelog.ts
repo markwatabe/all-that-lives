@@ -27,7 +27,7 @@ export const CHANGELOG: readonly ChangelogDay[] = [
 			{
 				title: 'A selected species shows its photo and its family line on the map',
 				details:
-					'A selected species now shows its own photo on its cell, rimmed in gold, and the photos of every group it belongs to stay on the map at any zoom. More photos of the species it is linked to are shown, smaller, so more of them fit.',
+					'A selected species now shows its own photo on its cell, large and with a gently pulsing gold rim so it stands out, and the photos of every group it belongs to stay on the map at any zoom. More photos of the species it is linked to are shown, smaller, so more of them fit.',
 			},
 			{
 				title: 'Cool species to discover',

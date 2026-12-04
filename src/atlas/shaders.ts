@@ -225,6 +225,7 @@ in vec4 aEdge;     // by depth: ripples round the edge, how far they dip in (fra
 in float aRow;     // as a web: which row of uProfile holds the heights round this photo's edge (as a v coordinate)
 in float aDesat;   // 1 when another item is selected and this photo is not on its path
 uniform vec2 uRes;
+uniform vec4 uPulse; // the selected species' own photo (see MEDAL_FS): y, how far its ring of light spreads past the edge, px
 out vec2 vLocal;
 out float vRadius;
 out float vAlpha;
@@ -234,8 +235,8 @@ out vec4 vEdge;
 out float vRow;
 out float vDesat;
 void main() {
-	// room for the shadow, which falls a little below the photo
-	float ext = aPlace.z + 1.3 * aEdge.z + 1.5;
+	// room for the shadow, which falls a little below the photo, and for a pulse's ring of light
+	float ext = aPlace.z + max(1.3 * aEdge.z, uPulse.y) + 1.5;
 	vec2 p = aPlace.xy + aCorner * ext;
 	vLocal = aCorner * ext;
 	vRadius = aPlace.z;
@@ -255,6 +256,7 @@ uniform sampler2D uProfile;  // as a web: how high the edge stands round each ph
 uniform vec2 uWeb;           // how far the web style is in force (0: ripples by depth), and how far its lines have come in
 uniform float uPx;
 uniform vec4 uRimTint;       // a partner of the selection: its rim takes the colour of their link (rgb, amount)
+uniform vec4 uPulse;         // the selected species' own photo: how far round its pulse is (0..1), how far its ring spreads past the edge (px), how strongly it pulses (0 on every other photo)
 in vec2 vLocal;
 in float vRadius;
 in float vAlpha;
@@ -313,16 +315,33 @@ void main() {
 		col = mix(col, vec3(luma), vDesat);
 	}
 	col *= mix(1.0, 0.86, smoothstep(0.72, 1.0, d / r));
+	// a pulse: the rim swells and brightens quickly, then settles while a ring of light spreads from it and fades
+	float t = uPulse.x;
+	float swell = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.12, 0.75, t));
+	float beat = uPulse.z * swell;
 	// pale rim, like a mounted specimen: it follows the ripples, and is whiter and heavier on the selected photo
-	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w + 0.5 * uRimTint.a);
+	float rim = clamp(r * 0.055, 1.25 * uPx, 3.5 * uPx) * (1.0 + 0.6 * vEdge.w + 0.5 * uRimTint.a + 0.8 * beat);
 	float onRim = 1.0 - smoothstep(rim, rim + 1.0, e);
 	vec3 rimCol = mix(mix(vec3(0.96, 0.94, 0.9), vec3(1.0), vEdge.w), uRimTint.rgb, uRimTint.a);
+	rimCol = mix(rimCol, vec3(1.0, 0.97, 0.86), 0.6 * beat);
 	col = mix(col, rimCol, onRim * mix(0.92, 1.0, vEdge.w));
 	// soft shadow, cast a little downward: the closer a photo lies to the map, the less of it there is
 	float reach = vEdge.z;
 	float sh = smoothstep(-reach, 1.0, inEdge(vLocal - vec2(0.0, 0.3 * reach), r));
 	sh = sh * sh * 0.6 * (1.0 - disc);
-	outColor = vec4(col * disc * vAlpha, (disc + sh) * vAlpha);
+	// round a pulsing photo, a glow that swells with each beat and the ring it sends out
+	float glow = 0.0;
+	if (uPulse.z > 0.0) {
+		float beyond = max(-e, 0.0);
+		float spread = max(uPulse.y, 1.0);
+		float at = t * spread;
+		float width = 1.5 * uPx + 0.1 * at;
+		float ring = exp(-((beyond - at) * (beyond - at)) / (width * width)) * (1.0 - t) * (1.0 - t) * smoothstep(0.0, 0.08, t);
+		float halo = exp(-beyond / (0.16 * spread)) * (0.3 + 0.45 * swell);
+		glow = clamp(max(0.85 * ring, halo), 0.0, 1.0) * uPulse.z * (1.0 - disc);
+	}
+	vec3 glowCol = mix(uRimTint.rgb, vec3(1.0, 0.95, 0.8), 0.3);
+	outColor = vec4((glowCol * glow + col * disc * (1.0 - glow)) * vAlpha, (glow + (disc + sh) * (1.0 - glow)) * vAlpha);
 }`;
 
 export const LINK_VS = /* glsl */ `#version 300 es

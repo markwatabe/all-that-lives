@@ -449,7 +449,7 @@ export async function startAtlas(root: HTMLElement) {
 	const medalProg = link(gl, MEDAL_VS, MEDAL_FS);
 	const mapU = uniforms(gl, quadProg, ['uRes', 'uCenter', 'uZoom', 'uGrid', 'uColor', 'uBorder', 'uIdx', 'uHover', 'uHoverAmt', 'uSelect', 'uPx', 'uLayerDim']);
 	const linkProg = link(gl, LINK_VS, LINK_FS);
-	const medalU = uniforms(gl, medalProg, ['uRes', 'uTex', 'uProfile', 'uWeb', 'uPx', 'uRimTint']);
+	const medalU = uniforms(gl, medalProg, ['uRes', 'uTex', 'uProfile', 'uWeb', 'uPx', 'uRimTint', 'uPulse']);
 	const copyProg = link(gl, QUAD_VS, COPY_FS);
 	const linkU = uniforms(gl, linkProg, ['uRes', 'uPx', 'uFlow', 'uMotion']);
 	const copyU = uniforms(gl, copyProg, ['uMap']);
@@ -1612,10 +1612,13 @@ export async function startAtlas(root: HTMLElement) {
 
 	/**
 	 * The selection's own photo on its cell, when it is a species the map has no
-	 * photo of: looked up on Wikipedia like its partners', rimmed in gold. `key`
-	 * is the selection it was looked up for.
+	 * photo of: looked up on Wikipedia like its partners', and shown large, with
+	 * a gold rim that pulses. `key` is the selection it was looked up for.
 	 */
 	const selfDisc = { key: '', item: null as PartnerDisc | null };
+	/** how long one pulse of the selection's own photo takes, ms; it holds still for those who prefer less motion */
+	const PULSE_MS = 1800;
+	const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 	async function findSelfPhoto(t: Target | null) {
 		const stamp = t ? `${t.a}:${t.b}` : '';
@@ -1799,22 +1802,24 @@ export async function startAtlas(root: HTMLElement) {
 			taken.push([(col[r0] + 0.5 * (row[r0] & 1) - cam.view.x) * z + cam.vw / 2, (row[r0] * SQRT3_2 - cam.view.y) * z + cam.vh / 2, 6]);
 		}
 		let animating = false;
-		// the selection's own photo, on its cell (whether or not its links are shown)
+		// the selection's own photo, on its cell (whether or not its links are shown): large, the
+		// centre of attention, and pulsing (so drawn afresh every frame while it shows)
 		const self = selfDisc.item;
 		if (self) {
-			const r = (24 + 12 * smoothstep(1.5, 40, z)) * discScale();
+			const r = (68 + 28 * smoothstep(1.5, 40, z)) * discScale();
 			self.sx = (self.wx - cam.view.x) * z + cam.vw / 2;
 			self.sy = (self.wy - cam.view.y) * z + cam.vh / 2;
 			self.r = r;
 			let want = !!selected && selfDisc.key === `${selected.a}:${selected.b}` && self.sx > -r && self.sx < cam.vw + r && self.sy > -r && self.sy < cam.vh + r;
 			if (want) want = partnerTexOf(self) !== null;
-			if (want) taken.push([self.sx, self.sy, r]);
+			if (want) taken.push([self.sx, self.sy, r * 1.15]);
 			const goal = want ? 1 : 0;
 			if (self.alpha !== goal) {
 				self.alpha += (goal - self.alpha) * k;
 				if (Math.abs(goal - self.alpha) < 0.01) self.alpha = goal;
 				else animating = true;
 			}
+			if (self.alpha > 0.01 && !stillMotion.matches) animating = true;
 		}
 		for (const d of partnerDiscs.items) {
 			const hGoal = hover?.species && hover.a === d.rank ? 1 : 0;
@@ -1866,7 +1871,7 @@ export async function startAtlas(root: HTMLElement) {
 	const rimOf = (typeCode: number): [number, number, number] =>
 		typeCode < 0 ? [0.95, 0.84, 0.52] : typeCode >= 12 ? [0.38, 0.88, 0.3] : typeCode >= 6 ? [0.98, 0.29, 0.26] : [0.43, 0.91, 0.66];
 
-	function drawPartnerDiscs(ratio: number): void {
+	function drawPartnerDiscs(ratio: number, now: number): void {
 		const g = gl!;
 		const shown = partnerDiscs.items.filter((d) => d.alpha > 0.01);
 		// (the selection's own photo last, on top)
@@ -1906,11 +1911,15 @@ export async function startAtlas(root: HTMLElement) {
 			one[17] = 0;
 			const [cr, cg, cb] = rimOf(d.typeCode);
 			g.uniform4f(medalU.uRimTint, cr, cg, cb, 0.9);
+			// (the selection's own photo pulses, its ring of light reaching a third of its radius past the edge)
+			if (d.typeCode < 0) g.uniform4f(medalU.uPulse, stillMotion.matches ? 0 : (now % PULSE_MS) / PULSE_MS, (0.35 * d.r + 6) * ratio, d.alpha, 0);
+			else g.uniform4f(medalU.uPulse, 0, 0, 0, 0);
 			g.bindTexture(g.TEXTURE_2D, t.tex);
 			g.bufferData(g.ARRAY_BUFFER, one, g.DYNAMIC_DRAW);
 			g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, 1);
 		}
 		g.uniform4f(medalU.uRimTint, 0, 0, 0, 0);
+		g.uniform4f(medalU.uPulse, 0, 0, 0, 0);
 		g.disable(g.BLEND);
 		g.bindVertexArray(null);
 	}
@@ -2472,7 +2481,7 @@ export async function startAtlas(root: HTMLElement) {
 		if (ambientAmt > 0.004 && drawSymbiosisLayer(ratio, ambientAmt, now)) animating = true;
 		if (drawSelectionRelations(ratio, mark.amt * layerAmt.relationships, now)) animating = true;
 		if (drawMedals(ratio, dt)) animating = true;
-		drawPartnerDiscs(ratio);
+		drawPartnerDiscs(ratio, now);
 		if (updateCallouts(now)) animating = true;
 
 		if (animating) requestRender();

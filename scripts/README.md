@@ -123,8 +123,11 @@ node --max-old-space-size=8192 scripts/fetch-fossil-photos.mjs
 node --max-old-space-size=8192 scripts/fetch-common-names.mjs
 
 # 4. Bake the maps (today's and each of the past): cell colours, borders, clade tables, species names and dates,
-#    photo positions, search index & embeddings, everyday names, relationships. --era=<id> bakes just one.
+#    photo positions, search index & embeddings, everyday names, relationships, fun facts. --era=<id> bakes just one.
 node --max-old-space-size=8192 scripts/build-atlas.mjs
+
+# 4b. After editing fun-facts.txt alone: place the facts on every map (a few seconds; step 4 runs it too).
+node scripts/build-facts.mjs
 
 # 5. Push the photos to the storage bucket (see "Where the photos live").
 node scripts/upload.mjs --dry-run
@@ -156,7 +159,7 @@ result.
 | `.cache/` | API responses, downloaded source images, contact sheets. Safe to delete. |
 | `bucket/tol/img/` | Output of step 3, and the local mirror of the storage bucket (not in git): `hero/*.webp` (384 px: a crop of the group's photo, or its collage) and `atlas-N.webp` (128 px thumbnails of the same) for the curated groups, `t/<ott id>.webp` (160 px tiles) for the long tail. |
 | `upload.mjs`, `lib/s3.mjs` | Step 5: make the storage bucket match `bucket/`. The small S3 client signs its own requests, so nothing needs installing. |
-| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, species' dates (`ages/`) and clades' (`clade-ages.bin.gz`), photo positions, the zoom each photo appears at, credits, `relations.bin.gz`, and for the search the everyday names (`common/`) and where the species of a genus are when it is not one branch of the tree (`genera.json.gz`). Today's map is here; each map of the past is the same set of files in `era/<id>/`. |
+| `public/tol/data/` | Output of step 4, everything the page fetches: cell colours and borders, clade and species names, species' dates (`ages/`) and clades' (`clade-ages.bin.gz`), photo positions, the zoom each photo appears at, credits, `relations.bin.gz`, and for the search the everyday names (`common/`) and where the species of a genus are when it is not one branch of the tree (`genera.json.gz`), and the fun facts listed under it (`facts.json`). Today's map is here; each map of the past is the same set of files in `era/<id>/`. |
 | `relations.schema.json` | JSON Schema defining the canonical species-to-species relationship dataset (`scripts/relations.json.gz`). |
 | `relations-curated.txt` | Hand-kept landmark symbiotic and parasitic species pairs merged into the harvested relationship dataset. |
 | `relations-diet.txt` | Hand-kept diet edges (eater → food, type `eats`), starting with 100 species humans regularly eat. |
@@ -168,6 +171,8 @@ result.
 | `lib/time.mjs` | Which species are extinct, the dating model, and the tree as it stood at a moment in the past. |
 | `lib/continents.mjs` | Chooses each continent's stretch of the curve and its place on the map (see above). |
 | `common-names.json.gz` | Written by step 3f: the everyday names of the species and groups that have one, and how well known each is. See "Everyday names". |
+| `fun-facts.txt` | Kept by hand. One fun fact per species (`Scientific name \| Title \| Fact`), listed under the search box in the order of the file and shown on the species' card. |
+| `build-facts.mjs` | Step 4b: finds each species of `fun-facts.txt` on every era's baked map (by its scientific name, or one it used to go by) and writes `facts.json` beside the rest of that era's data. A species missing from a map of the past is given its place on today's map instead, so the page goes there. Fails if one is missing from today's map. |
 | `lib/common-names.mjs` | Where on the map a species lies that the tree splits into subspecies or strains, with no node of its own. |
 | `src/atlas/shared/` | Code the build and the page both run: the curve layout (given where each landmass lies), the rules for how large a photo is drawn, and how an everyday name is cut into words and filed for the search. |
 

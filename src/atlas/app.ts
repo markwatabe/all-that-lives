@@ -2615,6 +2615,7 @@ export async function startAtlas(root: HTMLElement) {
 		card.hidden = true;
 		if (!selected) return;
 		selected = null;
+		markFact();
 		selectionLinked = false;
 		syncLayerUi();
 		findLineage();
@@ -2758,6 +2759,7 @@ export async function startAtlas(root: HTMLElement) {
 		}
 		if (!t.species) sub.append(`${sub.childNodes.length ? ' · ' : ''}${fmt.format(n)} species`);
 		void fillCardTime(t, token);
+		fillCardFact(t);
 		credit.replaceChildren();
 		if (relBox) {
 			relBox.replaceChildren();
@@ -2834,6 +2836,17 @@ export async function startAtlas(root: HTMLElement) {
 		} else {
 			credit.replaceChildren(...wikiCredit);
 		}
+	}
+
+	/** The card's fun fact, when there is one about its subject (see scripts/fun-facts.txt). */
+	function fillCardFact(t: Target) {
+		const el = card.querySelector<HTMLElement>('.card-fact');
+		if (el) {
+			const f = factByRange.get(`${t.a}:${t.b - t.a}`);
+			el.textContent = f?.fact ?? '';
+			el.hidden = !f;
+		}
+		markFact();
 	}
 
 	/** The card's line about when its subject lived. */
@@ -3777,6 +3790,115 @@ export async function startAtlas(root: HTMLElement) {
 		if (!e.target.closest('.search')) closeSearch();
 	});
 
+	// ── fun facts under the search (scripts/fun-facts.txt, placed on the map by build-facts.mjs)
+	/** A fact about one species: where it is on this map, or (era "now") on today's, when this map lacks it. */
+	interface Fact {
+		title: string;
+		sci: string;
+		fact: string;
+		s: number;
+		n: number;
+		era?: string;
+	}
+	const factsBox = root.querySelector<HTMLElement>('.facts')!;
+	const factsHead = factsBox.querySelector<HTMLButtonElement>('.facts-head')!;
+	const factsList = factsBox.querySelector<HTMLElement>('.facts-list')!;
+	const FACTS_KEY = 'atlas.facts';
+	/** the facts about species on this map, by `first:count` */
+	const factByRange = new Map<string, Fact>();
+	const factRows = new Map<string, HTMLButtonElement>();
+
+	function targetOfFact(f: Fact): Target {
+		const md = medalByRange.get(`${f.s}:${f.n}`);
+		if (md) return { ...targetOfMedal(md), label: f.title, sci: f.sci };
+		return { a: f.s, b: f.s + f.n, label: f.title, sci: f.sci, medal: null, species: true, box: null };
+	}
+
+	/** Marks the row of the fact about the selection, if there is one. */
+	function markFact() {
+		const key = selected ? `${selected.a}:${selected.b - selected.a}` : '';
+		for (const [k, row] of factRows) row.setAttribute('aria-current', k === key ? 'true' : 'false');
+	}
+
+	function setFactsOpen(on: boolean) {
+		factsHead.setAttribute('aria-expanded', on ? 'true' : 'false');
+		try {
+			if (on) localStorage.removeItem(FACTS_KEY);
+			else localStorage.setItem(FACTS_KEY, 'closed');
+		} catch {
+			// (storage is off limits in some private windows: the choice then lasts only for the visit)
+		}
+	}
+	try {
+		if (localStorage.getItem(FACTS_KEY) === 'closed') factsHead.setAttribute('aria-expanded', 'false');
+	} catch {
+		// (as above)
+	}
+
+	const factsLoaded = fetchJson<Fact[]>(`${DATA}facts.json`)
+		.then((facts) => {
+			factsList.replaceChildren();
+			factRows.clear();
+			factByRange.clear();
+			for (const f of facts) {
+				const key = `${f.s}:${f.n}`;
+				if (!f.era) factByRange.set(key, f);
+				const li = document.createElement('li');
+				const row = document.createElement('button');
+				row.type = 'button';
+				row.className = 'fact';
+				row.title = f.fact;
+				const cell = document.createElement('i');
+				cell.className = 'fact-cell';
+				// (the colour of its territory on the map)
+				if (!f.era && f.s * 3 + 2 < colorLin.length) cell.style.setProperty('--cell', `rgb(${colorLin[f.s * 3]}, ${colorLin[f.s * 3 + 1]}, ${colorLin[f.s * 3 + 2]})`);
+				const metaBox = document.createElement('span');
+				metaBox.className = 'fact-meta';
+				const head = document.createElement('span');
+				head.className = 'fact-head';
+				const title = document.createElement('span');
+				title.className = 'fact-title';
+				title.textContent = f.title;
+				const sci = document.createElement('span');
+				sci.className = 'fact-sci';
+				sci.textContent = f.sci;
+				head.append(title, sci);
+				if (f.era) {
+					const badge = document.createElement('span');
+					badge.className = 'fact-badge';
+					badge.textContent = f.era === 'now' ? 'Today' : (ERAS.find((e) => e.id === f.era)?.short ?? f.era);
+					badge.title = f.era === 'now' ? 'On today\u2019s map' : '';
+					head.append(badge);
+				}
+				const text = document.createElement('span');
+				text.className = 'fact-text';
+				text.textContent = f.fact;
+				metaBox.append(head, text);
+				row.append(cell, metaBox);
+				if (!f.era) {
+					factRows.set(key, row);
+					row.addEventListener('pointerenter', (e) => {
+						if (e.pointerType === 'mouse') setHover({ ...targetOfFact(f), medal: null });
+					});
+					row.addEventListener('pointerleave', () => setHover(null));
+				}
+				row.addEventListener('click', () => {
+					// (a species this map of the past lacks: today's map has it)
+					if (f.era) return goToEra(f.era, key);
+					if (searchRoot.classList.contains('open')) closeSearch(true);
+					open(targetOfFact(f));
+				});
+				li.append(row);
+				factsList.append(li);
+			}
+			factsBox.querySelector<HTMLElement>('.facts-count')!.textContent = fmt.format(facts.length);
+			factsBox.hidden = !facts.length;
+			markFact();
+			// (a card opened before the facts arrived)
+			if (selected) fillCardFact(selected);
+		})
+		.catch((err) => console.warn('Fun facts unavailable', err));
+
 	// Card carousel interactions (buttons + horizontal touch swipe)
 	card.querySelector<HTMLButtonElement>('.card-match-jump')?.addEventListener('click', (e) => {
 		e.stopPropagation();
@@ -3830,7 +3952,8 @@ export async function startAtlas(root: HTMLElement) {
 				searchClear.hidden = true;
 				searchInput.focus();
 				void runSearch();
-			} else if (act === 'edges') setEdges(edges === 'web' ? 'depth' : 'web');
+			} else if (act === 'facts-toggle') setFactsOpen(factsHead.getAttribute('aria-expanded') !== 'true');
+			else if (act === 'edges') setEdges(edges === 'web' ? 'depth' : 'web');
 		}),
 	);
 
@@ -3933,7 +4056,7 @@ export async function startAtlas(root: HTMLElement) {
 	requestRender();
 	loading.dataset.state = 'done';
 
-	// Arriving from a search on another era's map (`?open=first:count`): open
+	// Arriving from a search or a fun fact on another era's map (`?open=first:count`): open
 	// what was asked for, once the smaller groups' photos are in.
 	{
 		const params = new URLSearchParams(location.search);
@@ -3942,9 +4065,11 @@ export async function startAtlas(root: HTMLElement) {
 			params.delete('open');
 			const qs = params.toString().replace(/%2C/g, ',');
 			history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
-			void moreLoaded.then(() => {
+			void Promise.all([moreLoaded, factsLoaded]).then(() => {
+				const f = factByRange.get(`${asked[1]}:${asked[2]}`);
 				const md = medalByRange.get(`${asked[1]}:${asked[2]}`);
-				if (md) open(targetOfMedal(md));
+				if (f) open(targetOfFact(f));
+				else if (md) open(targetOfMedal(md));
 			});
 		}
 	}

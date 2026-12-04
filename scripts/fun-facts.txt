@@ -1,0 +1,33 @@
+# Fun facts about single species, shown in a scrolling list under the search
+# box so visitors can discover them. Kept by hand.
+#
+#   Scientific name | Title | The fact
+#
+# The scientific name is the species' name on the map; a name it used to go by
+# works too (the everyday names files know the old ones). The title is what the
+# list shows in bold. Keep each fact to two short sentences.
+#
+# After editing, run `node scripts/build-facts.mjs` (build-atlas.mjs runs it
+# too, after baking every era). It finds each species on every era's map and
+# writes data/facts.json for each one.
+
+Plinia cauliflora | Jabuticaba | Its grape-like fruits grow straight out of the trunk and thick branches, so a tree in season looks wrapped in purple-black berries.
+Ambystoma mexicanum | Axolotl | It can regrow lost legs, its tail, its spinal cord and even parts of its heart and brain. It stays a gilled, water-bound larva its whole life.
+Turritopsis dohrnii | Immortal jellyfish | When injured or starving, an adult can turn back into a polyp, the stage it grew from, and begin its life again.
+Milnesium tardigradum | Tardigrade | In 2007 these animals, under a millimetre long, were taken into orbit and exposed to open space. Some survived and went on to lay eggs.
+Odontodactylus scyllarus | Peacock mantis shrimp | Its club-shaped arms strike with over 10,000 times the acceleration of gravity, so fast the water in front of them boils into collapsing bubbles. Its eyes have 12 kinds of colour receptor; ours have three.
+Somniosus microcephalus | Greenland shark | The longest-lived animal with a backbone known: at least 272 years, perhaps nearly 400. Females are not ready to breed until they are about 150.
+Pinus longaeva | Great Basin bristlecone pine | One tree in California's White Mountains is over 4,800 years old. It was already centuries old when the Great Pyramid of Giza was built.
+Armillaria ostoyae | Honey fungus | One individual in Oregon's Blue Mountains spreads underground across nearly 10 square kilometres and is thousands of years old, among the largest living things on Earth.
+Rafflesia arnoldii | Corpse lily | The largest single flower of any plant, up to a metre across, from a plant with no leaves, stems or roots. It lives hidden inside a jungle vine and smells of rotting meat to draw flies.
+Ornithorhynchus anatinus | Platypus | A mammal that lays eggs. Males have venomous spurs on their hind legs, it hunts by sensing the electric fields of prey with its bill, and its fur glows blue-green under ultraviolet light.
+Rana sylvatica | Wood frog | In winter up to two-thirds of the water in its body freezes solid, and its heart stops beating. In spring it thaws and hops away.
+Sterna paradisaea | Arctic tern | It follows the summer from the Arctic to the Antarctic and back every year, about 70,000 km. Over its life that is like flying to the Moon and back three times.
+Dionaea muscipula | Venus flytrap | Its traps count. One touch of a trigger hair does nothing, a second within about half a minute snaps the trap shut, and after five it starts to digest.
+Elysia chlorotica | Eastern emerald elysia | This sea slug keeps the chloroplasts of the algae it eats working inside its own cells and lives on sunlight for months, looking like a green leaf.
+Ophiocordyceps unilateralis | Zombie-ant fungus | It steers the carpenter ants it infects: the ant leaves its nest, climbs a plant and clamps its jaws onto a leaf vein. The fungus then grows a stalk from its head to rain spores on the ants below.
+Deinococcus radiodurans | Conan the Bacterium | It survives a thousand times the dose of radiation that would kill a person, stitching its shattered DNA back together within hours.
+Hura crepitans | Sandbox tree | Its ripe seed pods explode with a bang, flinging seeds at up to 250 km/h and as far as 45 metres. Its trunk is covered in sharp spines, hence its other name, the dynamite tree.
+Physarum polycephalum | Many-headed slime mould | A single giant yellow cell with no brain that can find the shortest way through a maze. Given oat flakes laid out like the cities around Tokyo, it grew a network much like the region's railways.
+Methanopyrus kandleri | Methanopyrus | This microbe from deep-sea hot vents can grow at 122 °C, the highest temperature known for any life, living on hydrogen and carbon dioxide and breathing out methane.
+Brachinus crepitans | Bombardier beetle | When attacked, it mixes chemicals in a hardened chamber in its abdomen and fires a boiling, foul-smelling spray at the attacker, with an audible pop.

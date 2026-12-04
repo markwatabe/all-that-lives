@@ -18,6 +18,11 @@ export const CHANGELOG: readonly ChangelogDay[] = [
 		label: 'December 4, 2026',
 		entries: [
 			{
+				title: 'Cool species to discover',
+				details:
+					'A "Cool species" list under the search box (five rows tall, scrolling) has 20 fun facts about remarkable species, from the jabuticaba, whose fruit grows straight out of its trunk, to the immortal jellyfish and a microbe that grows at 122 °C. Pick one to fly to it on the map; its card shows the fact too. The list can be folded away, and on smaller screens it appears when the search is open.',
+			},
+			{
 				title: 'Improved search across everyday and scientific names',
 				details:
 					'Search now covers around 278,000 English common names and aliases across 164,000 species and groups. Queries match across plurals, spacing differences, and small misspellings, and better-known taxa rank higher while visual-trait matching still works. Species whose genus is split across several branches of the tree (roughly a fifth of all species) can now be found by scientific name, and results and info cards show everyday names alongside scientific ones.',

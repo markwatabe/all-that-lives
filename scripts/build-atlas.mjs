@@ -2,7 +2,7 @@
 //
 //   node --max-old-space-size=8192 scripts/build-atlas.mjs             every era
 //   node --max-old-space-size=8192 scripts/build-atlas.mjs --era=66ma  one of them
-//   node scripts/build-atlas.mjs --era=elsewhere                         then the cross-era search lists
+//   node scripts/build-atlas.mjs --era=elsewhere                         then the cross-era search lists and fun facts
 //
 // The map is baked once for each moment in src/atlas/shared/eras.js: now (the
 // species alive today, into data/) and three in the past (the species alive
@@ -28,6 +28,7 @@
 //   data/credits.json.gz  author and licence of every photo, and which photos each collage is made of
 //   data/ages/N.bin.gz    when each species began and ended, in map order, in chunks
 //   data/clade-ages.bin.gz the age of every named clade, same order as names.txt
+//   data/facts.json       the fun facts of fun-facts.txt, placed on the map (by build-facts.mjs, after every era)
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -86,8 +87,9 @@ const MIN_COLOR_TIPS = 14;
 // Which era to bake. Without one, every era is baked in turn, each in a process of its own.
 const eraArg = process.argv.find((a) => a.startsWith('--era='))?.slice(6);
 if (eraArg === 'elsewhere') {
-	// (just the cross-era search lists, after baking one era on its own)
+	// (just the cross-era search lists and the fun facts, after baking one era on its own)
 	writeElsewhere();
+	writeFacts();
 	process.exit(0);
 }
 if (!eraArg || eraArg === 'all') {
@@ -96,7 +98,14 @@ if (!eraArg || eraArg === 'all') {
 		if (run.status !== 0) process.exit(run.status ?? 1);
 	}
 	writeElsewhere();
+	writeFacts();
 	process.exit(0);
+}
+
+/** data/…/facts.json for every era: the fun facts under the search, placed on each map (build-facts.mjs). */
+function writeFacts() {
+	const run = spawnSync(process.execPath, [new URL('./build-facts.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+	if (run.status !== 0) process.exit(run.status ?? 1);
 }
 
 /**

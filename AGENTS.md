@@ -13,7 +13,7 @@ Manage the background server with `astro dev stop`, `astro dev status`, and `ast
 - `src/pages/index.astro` — All That Lives WebGL map (`/`).
 - `src/pages/studies.astro` — Illustration archetype studies (`/studies/`).
 - `src/atlas/` — WebGL map renderer, camera, data decoders, hybrid search, changelog data (`changelog.ts`), and Web Worker (`search-worker.ts`), plus `shared/` geometry shared with the build pipeline.
-- `scripts/` — Data and photo pipeline (`README.md` explains every step, `curated.txt`, `picks.txt`, `details.txt`, `longtail-skip.txt`, and `upload.mjs`).
+- `scripts/` — Data and photo pipeline (`README.md` explains every step, `curated.txt`, `picks.txt`, `details.txt`, `longtail-skip.txt`, `fun-facts.txt`, and `upload.mjs`).
 - `public/tol/` — Baked static data (`data/`) and archetype plates (`archetypes/`) served at `/tol/`.
 - Local-only / gitignored directories: `opentree16.1_tree/` (unpacked Open Tree synthesis), `scripts/.cache/` (Wikimedia/Wikidata API caches and CLIP embeddings), and `scripts/bucket/` (local mirror of the S3 photo bucket served during `astro dev`).
 

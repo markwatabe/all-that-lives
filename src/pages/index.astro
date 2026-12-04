@@ -75,6 +75,7 @@ const description =
 						<p class="card-title"></p>
 						<p class="card-sub"></p>
 						<p class="card-time" hidden></p>
+						<p class="card-fact" hidden></p>
 						<div class="card-relations" hidden></div>
 						<div class="card-credit"></div>
 					</div>
@@ -121,6 +122,17 @@ const description =
 					<div class="search-status" hidden></div>
 					<ul class="search-list" role="listbox" aria-label="Search results"></ul>
 				</div>
+				<!-- Fun facts about single species (scripts/fun-facts.txt), to discover from. -->
+				<section class="facts" aria-labelledby="facts-title" hidden>
+					<button type="button" class="facts-head" data-act="facts-toggle" aria-expanded="true" aria-controls="facts-list">
+						<span id="facts-title" class="facts-title">Cool species</span>
+						<span class="facts-count"></span>
+						<svg class="facts-caret" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"
+							><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg
+						>
+					</button>
+					<ul id="facts-list" class="facts-list"></ul>
+				</section>
 			</div>
 
 			<div class="controls" role="group" aria-label="Map controls">
@@ -1171,6 +1183,16 @@ const description =
 		font-size: 12px;
 		line-height: 1.35;
 	}
+	.atlas .card-fact {
+		margin-top: 7px;
+		padding: 7px 9px;
+		border-left: 2px solid rgba(243, 214, 132, 0.55);
+		border-radius: 0 8px 8px 0;
+		background: rgba(243, 214, 132, 0.07);
+		color: #e6dfcf;
+		font-size: 12.5px;
+		line-height: 1.45;
+	}
 	.atlas .card-sub em {
 		color: #cfc9bb;
 		font-family: var(--font-body);
@@ -1589,6 +1611,167 @@ const description =
 		color: var(--ink-soft);
 		font-size: 12.5px;
 		text-align: center;
+	}
+
+	/* ── fun facts under the search: a list five rows tall that scrolls ── */
+	.atlas .facts {
+		--fact-row: 66px;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		border: 1px solid var(--hair);
+		border-radius: 16px;
+		background: var(--glass);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+		box-shadow: 0 14px 44px rgba(0, 0, 0, 0.5);
+	}
+	.atlas .facts[hidden],
+	.atlas .search.has-q .facts,
+	.atlas:has(.panel:not([hidden])) .facts {
+		display: none;
+	}
+	.atlas .facts-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		padding: 9px 12px 8px;
+		border: 0;
+		background: none;
+		color: #d9c9a3;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.atlas .facts-head:hover {
+		color: #f3d684;
+	}
+	.atlas .facts-title {
+		flex: 1;
+		font-size: 10.5px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+	.atlas .facts-count {
+		color: var(--ink-soft);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+	.atlas .facts-caret {
+		flex: none;
+		color: var(--ink-soft);
+		transition: transform 0.15s ease;
+	}
+	.atlas .facts-head[aria-expanded='false'] .facts-caret {
+		transform: rotate(-90deg);
+	}
+	.atlas .facts-head[aria-expanded='false'] + .facts-list {
+		display: none;
+	}
+	.atlas .facts-list {
+		/* five rows, and the rest a scroll away (less on a short screen) */
+		max-height: min(calc(5 * var(--fact-row) + 8px), calc(100vh - 170px));
+		margin: 0;
+		padding: 4px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border-top: 1px solid var(--hair);
+		list-style: none;
+		scrollbar-width: thin;
+	}
+	.atlas .fact {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		box-sizing: border-box;
+		width: 100%;
+		height: var(--fact-row);
+		padding: 7px 8px;
+		border: 0;
+		border-radius: 11px;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+		transition: background 0.12s ease;
+	}
+	.atlas .fact:hover,
+	.atlas .fact:focus-visible {
+		background: rgba(255, 255, 255, 0.08);
+		outline: none;
+	}
+	.atlas .fact[aria-current='true'] {
+		background: rgba(243, 214, 132, 0.1);
+	}
+	/* a map cell, in the colour of the species' territory */
+	.atlas .fact-cell {
+		flex: none;
+		width: 20px;
+		height: 23px;
+		margin: 2px 3px 0 2px;
+		background: var(--cell, #8a93a6);
+		clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+	}
+	.atlas .fact-meta {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.atlas .fact-head {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
+		white-space: nowrap;
+	}
+	.atlas .fact-title {
+		flex: none;
+		max-width: 100%;
+		overflow: hidden;
+		color: #f5f1e8;
+		font-size: 13px;
+		font-weight: 600;
+		text-overflow: ellipsis;
+	}
+	.atlas .fact-sci {
+		min-width: 0;
+		overflow: hidden;
+		color: #cfc9bb;
+		font-family: var(--font-body);
+		font-size: 12px;
+		font-style: italic;
+		text-overflow: ellipsis;
+	}
+	.atlas .fact-badge {
+		flex: none;
+		margin-left: auto;
+		padding: 0 5px;
+		border: 1px solid rgba(217, 201, 163, 0.4);
+		border-radius: 999px;
+		color: #d9c9a3;
+		font-size: 10px;
+		line-height: 1.4;
+	}
+	.atlas .fact-text {
+		display: -webkit-box;
+		overflow: hidden;
+		color: var(--ink-soft);
+		font-size: 12px;
+		line-height: 1.35;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+	/* (where the layers sit under the search, and on phones: only while the search is open) */
+	@media (max-width: 1120px) {
+		.atlas .search:not(.open) .facts {
+			display: none;
+		}
 	}
 
 	/* ── about panel ── */

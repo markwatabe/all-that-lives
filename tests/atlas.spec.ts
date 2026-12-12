@@ -178,3 +178,25 @@ test('a delayed ID cannot be applied to a different selection', async ({ page })
 	expect(await old).toBeNull();
 	expect(await page.evaluate('atlas.selectedTaxonId()')).toMatch(/^ott:\d+$/);
 });
+
+test('switching cards discards late photos and the new gallery still navigates', async ({ page }) => {
+	const photo = { contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aX8AAAAASUVORK5CYII=', 'base64') };
+	await page.route('**/tol/img/**', (route) => route.fulfill(photo));
+	await load(page, '/?layers=');
+	await page.waitForFunction(`atlas.medals.some(m => m.m.key === 'ott199311')`);
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => { release = resolve; });
+	await page.route('https://thumb.wikimedia.org/**', async (route) => { await blocked; await route.fulfill(photo); });
+	const requested = page.waitForRequest('https://thumb.wikimedia.org/**');
+	await page.evaluate(`atlas.open('ott199311')`);
+	const late = await requested;
+	await page.evaluate(`atlas.open('Metazoa')`);
+	const image = page.locator('.card-photo img');
+	await expect(image).toHaveAttribute('src', /hero\/metazoa\.webp$/);
+	release();
+	await (await late.response())?.finished();
+	await page.locator('.card-next').click();
+	await expect(image).toHaveAttribute('src', /hero\/metazoa-own\.webp$/);
+	await page.locator('.card-prev').click();
+	await expect(image).toHaveAttribute('src', /hero\/metazoa\.webp$/);
+});

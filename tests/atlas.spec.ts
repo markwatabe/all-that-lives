@@ -131,3 +131,50 @@ test('mobile selection limits speculative partner downloads and works with reduc
 	expect(chunks.size).toBeGreaterThan(0);
 	expect(chunks.size).toBeLessThanOrEqual(12);
 });
+
+test('stable IDs are opt-in and survive changing ranges between eras', async ({ page }) => {
+	const ids: string[] = [];
+	page.on('request', (request) => { if (request.url().includes('/ids/')) ids.push(request.url()); });
+	const positions = [];
+	for (const era of ['now', '50ka']) {
+		const previous = ids.length;
+		await load(page, `/?era=${era}&layers=`);
+		const input = page.locator('.search-input');
+		await input.fill('lion');
+		await expect(page.locator('.search-title').first()).toHaveText('Lion');
+		await input.press('Enter');
+		positions.push(await page.evaluate('atlas.selected.a'));
+		expect(ids).toHaveLength(previous);
+		expect(await page.evaluate('atlas.selectedTaxonId()')).toBe('ott:563151');
+		await input.fill('axolotl');
+		await expect(page.locator('.search-title').first()).toHaveText(/axolotl/i);
+		await input.press('Enter');
+		expect(await page.evaluate('atlas.selectedTaxonId()')).toBe('ott:984726');
+		await page.evaluate(`atlas.open('ott770315')`);
+		expect(await page.evaluate('atlas.selectedTaxonId()')).toBe('ott:770315');
+	}
+	expect(positions[0]).not.toBe(positions[1]);
+});
+
+test('an unsupported fossil never inherits the identity of a nearby group', async ({ page }) => {
+	await load(page, '/?era=508ma&layers=');
+	await page.waitForFunction(`atlas.medals.some(m => m.m.key === 'fossil:Trilobita')`);
+	await page.evaluate(`atlas.open('fossil:Trilobita')`);
+	await expect(page.locator('.card-title')).toHaveText('Trilobite');
+	expect(await page.evaluate('atlas.selectedTaxonId()')).toBeNull();
+});
+
+test('a delayed ID cannot be applied to a different selection', async ({ page }) => {
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => { release = resolve; });
+	await page.route('**/ids/**/*.bin.gz', async (route) => { await blocked; await route.continue(); });
+	await load(page, '/?layers=');
+	const requested = page.waitForRequest('**/ids/**/*.bin.gz');
+	await page.evaluate(`atlas.open('Metazoa')`);
+	const old = page.evaluate('atlas.selectedTaxonId()');
+	await requested;
+	await page.evaluate(`atlas.open('Fungi')`);
+	release();
+	expect(await old).toBeNull();
+	expect(await page.evaluate('atlas.selectedTaxonId()')).toMatch(/^ott:\d+$/);
+});

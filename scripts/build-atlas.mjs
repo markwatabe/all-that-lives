@@ -20,6 +20,7 @@
 //   data/nodes.bin.gz     every named clade as a leaf interval (for hover and zoom)
 //   data/names.txt.gz     their names, same order
 //   data/species/N.txt.gz species names in map order, in chunks, fetched on hover
+//   data/ids/version/N.bin.gz stable Open Tree IDs for tips and named clades (on demand)
 //   data/genera.json.gz   which chunks hold the species of each genus that is not one branch of the tree
 //   data/common/XX.json.gz everyday names of species and groups, filed by the first two letters of their words
 //   data/medallions.json  where each major group's photo sits (a roomy circle inside its
@@ -35,6 +36,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import sharp from 'sharp';
+import { writeTaxonIds } from './lib/taxon-ids.mjs';
 import { loadLife, treeAt } from './lib/time.mjs';
 import { ERAS, eraDataDir, encodeAge } from '../src/atlas/shared/eras.js';
 import { indexTree, resolveCurated } from './lib/curated.mjs';
@@ -1115,6 +1117,7 @@ writeFileSync(
 		height: H,
 		speciesChunk: SPECIES_CHUNK,
 		...(relationsMeta ? { relations: relationsMeta } : {}),
+		taxonIds: writeTaxonIds(tree, curatedIds, OUT, SPECIES_CHUNK),
 	}),
 );
 log('wrote ' + sizes.join(', '));

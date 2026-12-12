@@ -36,3 +36,8 @@ Run `npx playwright install chromium` once, then `npm test`. Alternatively,
 `CHROME_CHANNEL=chrome npm test` uses an installed Google Chrome. The tests
 build a static copy under `.astro/browser-tests/`, start a local preview, and
 exercise the map without downloading the external model or Wikimedia images.
+
+The browser Performance panel includes `atlas:first-frame` (first map draw)
+and `atlas:search-results` (latest typed query to local results). These timings
+stay in the browser. The map never sends search text or timings to an analytics
+service. See `scripts/README.md` for the on-demand selection identity API.

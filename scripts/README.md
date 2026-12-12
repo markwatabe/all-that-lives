@@ -545,3 +545,20 @@ is slow. To send a different identity, or none:
 TOL_USER_AGENT="AllLivingThings/1.0 (https://example.org; you@example.org)" node scripts/find-images.mjs
 TOL_USER_AGENT=anonymous node scripts/find-images.mjs   # no contact; ten requests a minute
 ```
+
+## Persistent selection identity
+
+Step 4 writes `ids/<taxonIds>/<chunk>.bin.gz` beside each map. Each entry is a
+little-endian uint32 Open Tree Taxonomy ID. Entries start with all leaves in
+map order, followed by named nodes in `names.txt.gz` order (including zeroes
+for unnamed curated nodes). Chunks contain `speciesChunk` entries, except the
+last. `meta.json` records the hash prefix of the uncompressed table, so a tab
+with an older map won't fetch a new lookup table at its old positions.
+
+`await window.atlas.selectedTaxonId()` resolves the selected card on demand.
+It yields `ott:<number>` or `null` for no selection, a changed selection or
+no safe match. A network error rejects the lookup and may be retried. Never
+substitute a range, label, or photo key for an unresolved ID. In particular,
+synthetic groups and fossils added without an OTT ID need a separately
+verified source mapping. For future account data, keep the external key as an
+alias of the service's internal taxon ID so retired IDs can be reconciled.

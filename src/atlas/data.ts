@@ -26,6 +26,8 @@ export interface Meta {
 	width: number;
 	height: number;
 	speciesChunk: number;
+	/** Version of the optional, lazily read Open Tree ID table. */
+	taxonIds?: string;
 	relations?: { symbiosis: number; parasitism: number; diet?: number };
 	/** the moment this map shows (millions of years ago) */
 	era?: { id: string; at: number };

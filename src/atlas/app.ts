@@ -6,6 +6,7 @@
 // life in the west to the most complex in the east. The regions and the
 // largest continents are named on the map; photos mark everything inside them.
 
+import { taxonLookup } from './taxon-id';
 import { speciesNames } from './species';
 import { Camera, type Box, type View } from './camera';
 import {
@@ -780,6 +781,11 @@ export async function startAtlas(root: HTMLElement) {
 
 	const getClades = () => ({ clades, unnamed });
 	const { speciesName, speciesNameLoaded, loadSpeciesRange, retryName } = speciesNames(meta.speciesChunk, getClades, ensureClades, refreshHover);
+
+	const resolveTaxon = taxonLookup(meta, async () => {
+		await ensureClades();
+		return clades;
+	}, speciesNameLoaded);
 
 	// ── picking
 	function rankAt(wx: number, wy: number): number {
@@ -2431,6 +2437,7 @@ export async function startAtlas(root: HTMLElement) {
 		drawPartnerDiscs(ratio, now);
 		if (updateCallouts(now)) animating = true;
 
+		if (frameNo === 1) performance.mark('atlas:first-frame');
 		if (animating) requestRender();
 		else if (decorative) idleAnimation = window.setTimeout(requestRender, 25);
 		else last = 0;
@@ -3603,6 +3610,7 @@ export async function startAtlas(root: HTMLElement) {
 	let searchItems: SearchResult[] = [];
 	let searchActive = -1;
 	let enterPending = false;
+	let searchStarted = 0;
 
 	const searchEngine = new AtlasSearch(
 		{
@@ -3736,6 +3744,7 @@ export async function startAtlas(root: HTMLElement) {
 		clearTimeout(searchTimer);
 		searchSeq++;
 		enterPending = false;
+		searchStarted = 0;
 		searchItems = [];
 		searchActive = -1;
 		searchList.replaceChildren();
@@ -3891,6 +3900,11 @@ export async function startAtlas(root: HTMLElement) {
 			const index = searchItems.findIndex((r) => r.a === active.a && r.b === active.b);
 			if (index >= 0) setSearchActive(index);
 		}
+		if (searchStarted && searchItems.length) {
+			performance.clearMeasures('atlas:search-results');
+			performance.measure('atlas:search-results', { start: searchStarted });
+			searchStarted = 0;
+		}
 		// Other eras should never hold up results on this map.
 		if (!q.trim()) return;
 		const far = await elsewhereMatches(q);
@@ -3948,6 +3962,7 @@ export async function startAtlas(root: HTMLElement) {
 	searchInput.addEventListener('focus', () => openSearch());
 	searchInput.addEventListener('input', () => {
 		resetSearch();
+		searchStarted = performance.now();
 		searchRoot.classList.toggle('has-q', !!searchInput.value.trim());
 		searchClear.hidden = !searchInput.value.length;
 		searchTimer = window.setTimeout(() => void runSearch(), 90);
@@ -4286,6 +4301,13 @@ export async function startAtlas(root: HTMLElement) {
 		},
 		get selected() {
 			return selected;
+		},
+		/** Look up a stable ID only on request, never in the drawing or search paths. */
+		async selectedTaxonId() {
+			const target = selected;
+			if (!target) return null;
+			const id = await resolveTaxon(target);
+			return selected === target ? id : null;
 		},
 		/** the photos of the selection's partners now on the map */
 		get partners() {

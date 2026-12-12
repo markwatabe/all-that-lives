@@ -1,0 +1,83 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function load(page: Page, path = '/') {
+	// Neither external services nor the local photo bucket are required in CI.
+	await page.route(/^https:\/\//, (route) => route.abort());
+	await page.goto(path);
+	await expect(page.locator('.loading')).toHaveAttribute('data-state', 'done', { timeout: 15000 });
+}
+
+test('local search never waits for another era or AI, and Enter uses the current query', async ({ page }) => {
+	const visual: string[] = [];
+	page.on('request', (r) => { if (/embeddings\.bin|search-worker|\.wasm/.test(r.url())) visual.push(r.url()); });
+	let release!: () => void;
+	const blocked = new Promise<void>((resolve) => { release = resolve; });
+	await page.route('**/elsewhere.json.gz', async (route) => { await blocked; await route.continue(); });
+	await load(page);
+	const input = page.locator('.search-input');
+	await input.fill('lion');
+	try {
+		await expect(page.locator('.search-title').first()).toHaveText('Lion');
+	} finally {
+		release();
+	}
+	await input.fill('elep');
+	await expect(page.getByRole('button', { name: 'Search photos by description' })).toBeVisible();
+	await input.fill('elephant');
+	await input.press('Enter');
+	await expect(page.locator('.card-title')).toHaveText('Elephants');
+	expect(visual).toEqual([]);
+});
+
+test('a failed visual model stops until an explicit retry', async ({ page }) => {
+	await page.route('**/search-worker-*.js', (route) => route.fulfill({
+		contentType: 'text/javascript',
+		body: `let count = 0; onmessage = ({data}) => postMessage({id:data.id, status: ++count === 1 ? 'error' : 'ready', posVec:new Float32Array(512), negVec:new Float32Array(512)})`,
+	}));
+	await load(page);
+	await page.locator('.search-input').fill('elep');
+	await page.getByRole('button', { name: 'Search photos by description' }).click();
+	await expect(page.locator('.search-status')).toContainText('unavailable');
+	await expect(page.locator('.search-item').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.locator('.search-status')).toBeHidden();
+});
+
+test('a search index failure can be retried without reloading', async ({ page }) => {
+	await page.route('**/search.json.gz', (route) => route.fulfill({ status: 503 }), { times: 1 });
+	await load(page);
+	await page.locator('.search-input').focus();
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await page.locator('.search-input').fill('Panthera leo');
+	await expect(page.locator('.search-list')).toContainText('Panthera leo');
+});
+
+test('a missing species chunk clears the old card, shares one request and permits retry', async ({ page }) => {
+	let requests = 0;
+	await page.route('**/species/*.txt.gz', (route) => ++requests === 1 ? route.fulfill({ status: 503 }) : route.continue());
+	await load(page, '/?layers=');
+	await page.evaluate(`atlas.open('Metazoa')`);
+	await expect(page.locator('.card-title')).toHaveText('Animals');
+	await page.evaluate(`{
+		const {x,y} = atlas.medals.find(m => m.m.key === 'Metazoa').m;
+		atlas.jump({x, y, zoom: 20});
+	}`);
+	await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))');
+	await page.evaluate('atlas.pick(innerWidth/2+180,innerHeight/2+70)');
+	await expect(page.locator('.card-title')).toHaveText('Species name unavailable');
+	expect(requests).toBe(1);
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(page.locator('.card-title')).not.toHaveText(/Loading|unavailable|Animals/);
+	expect(requests).toBe(2);
+});
+
+test('reopening a cached selection restores the relationship legend', async ({ page }) => {
+	await load(page);
+	const legend = page.locator('[data-legend="relationships"]');
+	await page.evaluate(`atlas.open('Metazoa')`);
+	await expect(legend).toHaveJSProperty('hidden', false);
+	await page.locator('[data-act="close-card"]').click();
+	await expect(legend).toHaveJSProperty('hidden', true);
+	await page.evaluate(`atlas.open('Metazoa')`);
+	await expect(legend).toHaveJSProperty('hidden', false);
+});

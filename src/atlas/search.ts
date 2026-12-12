@@ -35,8 +35,8 @@ export interface SearchResult {
 export interface SearchOutput {
 	results: SearchResult[];
 	suggestedWords: { word: string; hit: boolean }[];
-	loadingModel: boolean;
-	progress: number | null;
+	/** Extra matches available after fetching local vectors, or opting in to the larger text model. */
+	visual: 'vectors' | 'model' | null;
 	note: string | null;
 }
 
@@ -123,7 +123,7 @@ const ODD_PLURALS: Record<string, string> = {
  * and on the names alike, so all that matters is that the two come out the same.
  */
 function singular(w: string): string {
-	const odd = ODD_PLURALS[w];
+	const odd = Object.hasOwn(ODD_PLURALS, w) && ODD_PLURALS[w];
 	if (odd) return odd;
 	if (w.length > 4 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
 	if (w.length > 4 && /(ss|x|zz|ch|sh)es$/.test(w)) return w.slice(0, -2);
@@ -176,26 +176,17 @@ export class AtlasSearch {
 	// Worker for open-vocabulary queries
 	private worker: Worker | null = null;
 	private workerMsgId = 0;
-	private workerModelLoading = false;
-	private workerProgress: number | null = null;
-	private workerError: string | null = null;
 	private queryVecCache = new Map<string, { pos: Float32Array; neg: Float32Array }>();
-	private pendingQuery: { q: string; id: number } | null = null;
-	private onAsyncUpdate: (() => void) | null = null;
+	private finishQuery: ((ok: boolean) => void) | null = null;
+	private onAsyncUpdate: ((query: string) => void) | null = null;
 
 	// Reusable scratch buffers for fast embedding scans
 	private bestPos = new Float32Array(0);
 	private bestImg = new Int32Array(0);
 
-	constructor(deps: SearchDeps, onAsyncUpdate?: () => void) {
+	constructor(deps: SearchDeps, onAsyncUpdate?: (query: string) => void) {
 		this.deps = deps;
 		this.onAsyncUpdate = onAsyncUpdate ?? null;
-	}
-
-	async warmup(): Promise<SearchIndex> {
-		const idx = await this.ensureIndex();
-		void this.ensureEmbeddings();
-		return idx;
 	}
 
 	async ensureIndex(): Promise<SearchIndex> {
@@ -203,7 +194,6 @@ export class AtlasSearch {
 		if (!this.indexLoad) {
 			this.indexLoad = fetchText(`${DATA}search.json.gz`).then((txt) => {
 				const idx = JSON.parse(txt) as SearchIndex;
-				this.index = idx;
 				this.medalLabelLc = idx.medals.map((m) => (m[3] || '').toLowerCase());
 				this.medalSciLc = idx.medals.map((m) => (m[4] || '').toLowerCase());
 				this.medalKeyLc = idx.medals.map((m) => m[0].toLowerCase());
@@ -219,7 +209,11 @@ export class AtlasSearch {
 				const M = idx.medals.length;
 				this.bestPos = new Float32Array(M);
 				this.bestImg = new Int32Array(M);
+				this.index = idx;
 				return idx;
+			}).catch((err) => {
+				this.indexLoad = null;
+				throw err;
 			});
 		}
 		return this.indexLoad;
@@ -321,48 +315,41 @@ export class AtlasSearch {
 		return this.generaLoad;
 	}
 
-	private getWorker(): Worker | null {
-		if (typeof Worker === 'undefined') return null;
-		if (this.worker) return this.worker;
+	/** This is the only entry point that can download the text model. A failure
+	 * completes this request, never starts another one via a search refresh. */
+	async loadVisual(rawQuery: string, mode: 'vectors' | 'model', progress: (percent: number) => void): Promise<boolean> {
+		const q = rawQuery.trim().toLowerCase().replace(/\s+/g, ' ');
+		if (!(await this.ensureEmbeddings())) return false;
+		if (mode === 'vectors' || this.queryVecCache.has(q)) return true;
 		try {
-			const w = new Worker(new URL('./search-worker.ts', import.meta.url), { type: 'module' });
-			w.addEventListener('message', (e: MessageEvent<{ id?: number; status: string; progress?: number; posVec?: Float32Array; negVec?: Float32Array; error?: string }>) => {
-				const msg = e.data;
-				if (msg.status === 'loading') {
-					this.workerModelLoading = true;
-					this.workerProgress = 0;
-					this.onAsyncUpdate?.();
-				} else if (msg.status === 'progress') {
-					this.workerModelLoading = true;
-					this.workerProgress = typeof msg.progress === 'number' ? Math.round(msg.progress) : this.workerProgress;
-					this.onAsyncUpdate?.();
-				} else if (msg.status === 'ready' && msg.posVec && msg.negVec) {
-					this.workerModelLoading = false;
-					this.workerProgress = null;
-					this.workerError = null;
-					if (this.pendingQuery && this.pendingQuery.id === msg.id) {
-						this.queryVecCache.set(this.pendingQuery.q, { pos: msg.posVec, neg: msg.negVec });
-						this.pendingQuery = null;
-						this.onAsyncUpdate?.();
-					}
-				} else if (msg.status === 'error') {
-					this.workerModelLoading = false;
-					this.workerProgress = null;
-					this.workerError = msg.error || 'Visual search unavailable';
-					this.pendingQuery = null;
-					this.onAsyncUpdate?.();
-				}
+			const w = this.worker ??= new Worker(new URL('./search-worker.ts', import.meta.url), { type: 'module' });
+			this.finishQuery?.(false);
+			const id = ++this.workerMsgId;
+			return await new Promise<boolean>((resolve) => {
+				const done = (ok: boolean) => {
+					w.onmessage = null;
+					w.onerror = null;
+					this.finishQuery = null;
+					resolve(ok);
+				};
+				this.finishQuery = done;
+				w.onmessage = ({ data }) => {
+					if (data.status === 'progress') progress(Math.round(data.progress));
+					if (data.id !== id) return;
+					if (data.status === 'ready' && data.posVec && data.negVec) {
+						this.queryVecCache.set(q, { pos: data.posVec, neg: data.negVec });
+						done(true);
+					} else if (data.status === 'error') done(false);
+				};
+				w.onerror = () => {
+					w.terminate();
+					this.worker = null;
+					done(false);
+				};
+				w.postMessage({ id, query: q });
 			});
-			w.addEventListener('error', () => {
-				this.workerModelLoading = false;
-				this.workerError = 'Visual search worker failed';
-				this.pendingQuery = null;
-				this.onAsyncUpdate?.();
-			});
-			this.worker = w;
-			return w;
 		} catch {
-			return null;
+			return false;
 		}
 	}
 
@@ -371,8 +358,7 @@ export class AtlasSearch {
 		if (!idx) return -1;
 		const exact = this.wordMap.get(token);
 		if (exact !== undefined) return exact;
-		const syn = idx.synonyms[token];
-		if (syn !== undefined) return syn;
+		if (Object.hasOwn(idx.synonyms, token)) return idx.synonyms[token];
 		return -1;
 	}
 
@@ -518,13 +504,12 @@ export class AtlasSearch {
 			return {
 				results: [],
 				suggestedWords: idx.featuredWords.slice(0, 14).map((w) => ({ word: idx.words[w], hit: false })),
-				loadingModel: false,
-				progress: null,
+				visual: null,
 				note: null,
 			};
 		}
 
-		const emb = await this.ensureEmbeddings();
+		const emb = this.emb;
 		const { exactWords, prefixWords, fullPhraseWords } = this.resolveQueryWords(q);
 		const isVisualQuery = exactWords.length > 0;
 
@@ -699,7 +684,7 @@ export class AtlasSearch {
 				const arrived = await Promise.race([all.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), NAMES_WAIT_MS))]);
 				if (!arrived) {
 					namesPending = true;
-					void all.then(() => this.onAsyncUpdate?.());
+					void all.then(() => this.onAsyncUpdate?.(rawQuery));
 				}
 			}
 			// Whether a name answers to the words, and how closely: 4 the name itself, 3
@@ -830,7 +815,7 @@ export class AtlasSearch {
 		// that only begins the names of some groups is taken for a genus half typed,
 		// unless the words have already been found to be a name ("red fox").
 		const strayChunks: number[] = [];
-		if (clades && genus.length >= 4 && /^[a-z-]+( [a-z-]+)?$/.test(genus)) {
+		if (clades && (!hasExactTaxonMatch || tokens.length > 1) && genus.length >= 4 && /^[a-z-]+( [a-z-]+)?$/.test(genus)) {
 			strayChunks.push(...((await this.strayGenera()).get(genus) ?? []).slice(0, 6));
 		}
 		const halfTyped = genusClades.length + strayChunks.length || hasExactTaxonMatch ? [] : cladePrefixCandidates;
@@ -909,25 +894,14 @@ export class AtlasSearch {
 			}
 		}
 
-		// 7. Real-time vector superset scan:
-		//    - Instant when query maps to prebaked vocabulary vectors (single or multi-word)
-		//    - Open-vocabulary via Web Worker when query contains words outside vocabulary
-		//      (not while the names are still on their way: it may be one of them)
-		let note: string | null = null;
-		let needWorker = false;
+		// 7. Never block names or pre-scored trait hits on the image vectors.
+		const vectorWords = fullPhraseWords && (fullPhraseWords.length > 1 || !idx.postings[fullPhraseWords[0]]?.length) ? fullPhraseWords : null;
+		const freeText = !fullPhraseWords && q.length >= 3 && !hasExactTaxonMatch && !namesPending;
+		let visual: SearchOutput['visual'] = null;
+		if (vectorWords && !emb) visual = 'vectors';
+		if (freeText && !this.queryVecCache.has(q)) visual = 'model';
 		if (emb) {
-			let vecPair: { pos: Float32Array; neg: Float32Array } | null = null;
-			if (fullPhraseWords && fullPhraseWords.length > 1) {
-				vecPair = this.composeWordVecs(fullPhraseWords, emb);
-			} else if (fullPhraseWords && fullPhraseWords.length === 1) {
-				const w = fullPhraseWords[0];
-				if (!(idx.postings[w]?.length)) vecPair = this.composeWordVecs([w], emb);
-			} else if (q.length >= 3 && !hasExactTaxonMatch && !namesPending) {
-				const cached = this.queryVecCache.get(q);
-				if (cached) vecPair = cached;
-				else needWorker = true;
-			}
-
+			const vecPair = vectorWords ? this.composeWordVecs(vectorWords, emb) : freeText ? this.queryVecCache.get(q) : null;
 			if (vecPair) {
 				const hits = this.scoreByEmbedding(vecPair.pos, vecPair.neg, emb, idx.thresholds);
 				const near = this.nearestWords(vecPair.pos, emb, idx, 6);
@@ -941,25 +915,7 @@ export class AtlasSearch {
 			}
 		}
 
-		if (needWorker) {
-			const w = this.getWorker();
-			if (w) {
-				if (this.pendingQuery?.q !== q) {
-					const id = ++this.workerMsgId;
-					this.pendingQuery = { q, id };
-					w.postMessage({ id, query: q });
-				}
-				note = this.workerModelLoading
-					? `Loading visual search model${this.workerProgress !== null ? ` (${this.workerProgress}%)` : ''}…`
-					: 'Searching image embeddings…';
-			}
-		} else if (namesPending) {
-			note = 'Looking up names…';
-		} else if (this.workerError && !exactWords.length) {
-			note = this.workerError;
-		}
-
-		const results =[...byRange.values()].sort((a, b) => b.score - a.score || b.b - b.a - (a.b - a.a)).slice(0, limit);
+		const results = [...byRange.values()].sort((a, b) => b.score - a.score || b.b - b.a - (a.b - a.a)).slice(0, limit);
 		const suggestedWords = [
 			...exactWords.map((w) => ({ word: idx.words[w], hit: true })),
 			...[...suggestedSet]
@@ -970,9 +926,8 @@ export class AtlasSearch {
 		return {
 			results,
 			suggestedWords,
-			loadingModel: this.workerModelLoading && needWorker,
-			progress: this.workerProgress,
-			note,
+			visual,
+			note: namesPending ? 'Looking up names…' : null,
 		};
 	}
 }

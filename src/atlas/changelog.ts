@@ -16,6 +16,20 @@ export interface ChangelogDay {
 
 export const CHANGELOG: readonly ChangelogDay[] = [
 	{
+		date: '2026-12-12',
+		label: 'December 12, 2026',
+		entries: [
+			{
+				title: 'Faster search, with photo descriptions on demand',
+				details: 'Names and indexed traits appear without waiting for visual search or other eras. Choose “Search photos by description” to download the model for a custom description. Pressing Enter while typing now waits for the new search.',
+			},
+			{
+				title: 'More reliable species cards',
+				details: 'If a name cannot load, the card offers a retry instead of showing the previous selection. Reopening a group also restores its relationship legend.',
+			},
+		],
+	},
+	{
 		date: '2026-12-04',
 		label: 'December 4, 2026',
 		entries: [

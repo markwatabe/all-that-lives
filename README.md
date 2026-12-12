@@ -29,3 +29,10 @@ All baked map files in `public/tol/data/` and bucket assets in `scripts/bucket/t
 - `npm run atlas:embed` — Compute CLIP ViT-B/16 embeddings and calibrate visual-word postings.
 - `npm run atlas:build` — Bake hex layout, colors, borders, clades, species chunks, medallions, and search pack.
 - `npm run atlas:upload` — Sync `scripts/bucket/` to an S3-compatible bucket.
+
+## Browser regression tests
+
+Run `npx playwright install chromium` once, then `npm test`. Alternatively,
+`CHROME_CHANNEL=chrome npm test` uses an installed Google Chrome. The tests
+build a static copy under `.astro/browser-tests/`, start a local preview, and
+exercise the map without downloading the external model or Wikimedia images.

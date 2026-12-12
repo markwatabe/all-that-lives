@@ -6,6 +6,7 @@
 // life in the west to the most complex in the east. The regions and the
 // largest continents are named on the map; photos mark everything inside them.
 
+import { speciesNames } from './species';
 import { Camera, type Box, type View } from './camera';
 import {
 	BASE,
@@ -338,6 +339,15 @@ export async function startAtlas(root: HTMLElement) {
 		}
 	}
 
+	// Leave the failed slot occupied for a while: otherwise an animation
+	// would start another request every frame. A later view may retry.
+	function failedPhoto<K>(cache: Map<K, Slot>, key: K) {
+		cache.set(key, 'failed');
+		setTimeout(() => {
+			if (cache.get(key) === 'failed') cache.delete(key);
+		}, 30000);
+	}
+
 	function pageTex(p: number): Tex | null {
 		const t = pages.get(p);
 		if (t && typeof t === 'object') {
@@ -352,7 +362,7 @@ export async function startAtlas(root: HTMLElement) {
 					evict(pages, 10);
 					requestRender();
 				})
-				.catch(() => pages.set(p, 'failed'));
+				.catch(() => failedPhoto(pages, p));
 		}
 		return null;
 	}
@@ -372,7 +382,7 @@ export async function startAtlas(root: HTMLElement) {
 					evict(heroes, 90);
 					requestRender();
 				})
-				.catch(() => heroes.set(key, 'failed'))
+				.catch(() => failedPhoto(heroes, key))
 				.finally(() => {
 					heroLoads--;
 					requestRender();
@@ -402,13 +412,7 @@ export async function startAtlas(root: HTMLElement) {
 					tiles.set(key, { tex, used: frameNo });
 					evict(tiles, 420);
 				})
-				.catch(() => {
-					tiles.set(key, 'failed');
-					// worth another try later (a dropped connection, say)
-					setTimeout(() => {
-						if (tiles.get(key) === 'failed') tiles.delete(key);
-					}, 30000);
-				})
+				.catch(() => failedPhoto(tiles, key))
 				.finally(() => {
 					tileLoads--;
 					requestRender();
@@ -735,9 +739,8 @@ export async function startAtlas(root: HTMLElement) {
 	// ── clades and species names (arrive after first paint)
 	let clades: Clades | null = null;
 	let unnamed: Uint8Array | null = null;
-	const speciesChunks = new Map<number, string[] | Promise<void>>();
-
-	const cladesReady = Promise.all([fetchBytes(`${DATA}nodes.bin.gz`), fetchText(`${DATA}names.txt.gz`)])
+	let cladesLoad: Promise<void> | null = null;
+	const ensureClades = () => cladesLoad ??= Promise.all([fetchBytes(`${DATA}nodes.bin.gz`), fetchText(`${DATA}names.txt.gz`)])
 		.then(([bytes, text]) => {
 			const c = decodeClades(bytes, text);
 			// Curated groups that are not named taxa are stored as "=Label".
@@ -749,17 +752,24 @@ export async function startAtlas(root: HTMLElement) {
 				}
 			}
 			clades = c;
+			refreshHover();
+			if (!searchDrop.hidden && searchInput.value.trim()) void runSearch();
 		})
-		.catch((err) => console.warn('Clade names unavailable', err));
+		.catch((err) => {
+			cladesLoad = null;
+			console.warn('Clade names unavailable', err);
+		});
+	void ensureClades();
 
 	// When each group arose (one uint16 per named clade, as names.txt), and when
 	// each species began and ended (in chunks, like the names).
 	let cladeAges: Uint16Array | null = null;
-	const cladeAgesReady = fetchBytes(`${DATA}clade-ages.bin.gz`)
+	let agesLoad: Promise<void> | null = null;
+	const ensureAges = () => agesLoad ??= fetchBytes(`${DATA}clade-ages.bin.gz`)
 		.then((bytes) => {
 			cladeAges = new Uint16Array(bytes.slice().buffer);
 		})
-		.catch(() => {});
+		.catch(() => { agesLoad = null; });
 	const ageChunks = new Map<number, ReturnType<typeof decodeAges> | Promise<ReturnType<typeof decodeAges> | null>>();
 	/** When the species at `rank` lived, once its chunk has arrived. */
 	async function speciesTimeLoaded(rank: number): Promise<SpeciesTime | null> {
@@ -789,66 +799,8 @@ export async function startAtlas(root: HTMLElement) {
 		return i >= 0 ? decodeAge(cladeAges[i]) : 0;
 	}
 
-	function speciesName(rank: number): string | null {
-		const chunk = Math.floor(rank / meta.speciesChunk);
-		const got = speciesChunks.get(chunk);
-		if (Array.isArray(got)) {
-			const line = got[rank - chunk * meta.speciesChunk] ?? '';
-			if (line.charCodeAt(0) !== 126) return line;
-			if (!clades || !unnamed) return null;
-			let i = cladeAt(clades, rank);
-			while (i >= 0 && unnamed[i]) i = clades.parent[i];
-			return i >= 0 ? `${clades.names[i]} ${line.slice(1)}` : line.slice(1);
-		}
-		if (!got) {
-			speciesChunks.set(
-				chunk,
-				fetchText(`${DATA}species/${chunk}.txt.gz`)
-					.then((text) => {
-						speciesChunks.set(chunk, text.split('\n'));
-						refreshHover();
-					})
-					.catch(() => {
-						speciesChunks.delete(chunk);
-					}),
-			);
-		}
-		return null;
-	}
-
-	/** Like speciesName, but waits for the data it needs instead of giving up. */
-	async function speciesNameLoaded(rank: number): Promise<string | null> {
-		for (let tries = 0; tries < 80; tries++) {
-			const name = speciesName(rank);
-			if (name !== null) return name;
-			const pending = speciesChunks.get(Math.floor(rank / meta.speciesChunk));
-			if (pending instanceof Promise) await pending;
-			else await new Promise((r) => setTimeout(r, 100)); // the clade table is still on its way
-		}
-		return null;
-	}
-
-	async function loadSpeciesRange(start: number, tips: number): Promise<{ rank: number; name: string }[]> {
-		const end = Math.min(N, start + tips);
-		const c0 = Math.floor(start / meta.speciesChunk);
-		const c1 = Math.floor(Math.max(start, end - 1) / meta.speciesChunk);
-		const pending: Promise<unknown>[] = [];
-		for (let c = c0; c <= c1; c++) {
-			const rank = c * meta.speciesChunk;
-			if (!Array.isArray(speciesChunks.get(c))) {
-				speciesName(rank);
-				const p = speciesChunks.get(c);
-				if (p instanceof Promise) pending.push(p);
-			}
-		}
-		if (pending.length) await Promise.all(pending);
-		const out: { rank: number; name: string }[] = [];
-		for (let r = start; r < end; r++) {
-			const nm = speciesName(r);
-			if (nm) out.push({ rank: r, name: nm });
-		}
-		return out;
-	}
+	const getClades = () => ({ clades, unnamed });
+	const { speciesName, speciesNameLoaded, loadSpeciesRange, retryName } = speciesNames(meta.speciesChunk, getClades, ensureClades, refreshHover);
 
 	// ── picking
 	function rankAt(wx: number, wy: number): number {
@@ -1254,7 +1206,7 @@ export async function startAtlas(root: HTMLElement) {
 	/** how far each layer is shown: they ease in and out */
 	const layerAmt = Object.fromEntries(LAYERS.map((l) => [l.id, layersOn.has(l.id) ? 1 : 0])) as Record<LayerId, number>;
 	/** whether the selection has relationships to draw (set once they have been worked out) */
-	let selectionLinked = false;
+	const selRel = { stamp: '', edgeCount: 0, pinCount: 0 };
 	let relationsData: RelationsStore | null = null;
 	let relationsLoad: Promise<RelationsStore | null> | null = null;
 	let relEdgeCount = 0;
@@ -1271,7 +1223,7 @@ export async function startAtlas(root: HTMLElement) {
 	 */
 	function syncLayerUi() {
 		for (const chip of layerChips) chip.setAttribute('aria-checked', layersOn.has(chip.dataset.layer as LayerId) ? 'true' : 'false');
-		const linked = layersOn.has('relationships') && !!selected && selectionLinked;
+		const linked = layersOn.has('relationships') && !!selected && selRel.stamp === `${selected.a}:${selected.b}` && selRel.edgeCount > 0;
 		for (const el of layerLegends) {
 			const id = el.dataset.legend as LayerId;
 			el.hidden = !layersOn.has(id) || (id === 'relationships' ? !linked : linked);
@@ -1293,9 +1245,6 @@ export async function startAtlas(root: HTMLElement) {
 					g.bufferData(g.ARRAY_BUFFER, store.pinInstances, g.STATIC_DRAW);
 					focusPinStamp = '';
 					refreshHover();
-					if (selected && selected.b - selected.a <= 64) {
-						void populateCardRelations(selected, cardToken);
-					}
 					requestRender();
 					return store;
 				})
@@ -1451,7 +1400,6 @@ export async function startAtlas(root: HTMLElement) {
 	// ── the selection's relationships: what it eats (green, out from it), what
 	// lives on it (red, in to it), its symbiotic partners. Only these are drawn
 	// while something is selected; the symbiosis layer gives way to them.
-	const selRel = { stamp: '', edgeCount: 0, pinCount: 0 };
 
 	/** Works out the selection's relationships when it changes (kept after a deselect, for the fade-out and a return). */
 	function syncSelectionRelations() {
@@ -1462,7 +1410,6 @@ export async function startAtlas(root: HTMLElement) {
 		const sel = relationsData.edgesForSelection(selected.a, selected.b);
 		selRel.edgeCount = sel.edgeCount;
 		selRel.pinCount = sel.pinCount;
-		selectionLinked = sel.edgeCount > 0;
 		syncLayerUi();
 		if (sel.edgeCount > 0) {
 			const g = gl!;
@@ -1777,7 +1724,7 @@ export async function startAtlas(root: HTMLElement) {
 					partnerTex.set(d.url, { tex, used: frameNo });
 					evict(partnerTex, 160);
 				})
-				.catch(() => partnerTex.set(d.url, 'failed'))
+				.catch(() => failedPhoto(partnerTex, d.url))
 				.finally(() => {
 					partnerTexLoads--;
 					requestRender();
@@ -2628,7 +2575,10 @@ export async function startAtlas(root: HTMLElement) {
 	const getCredits = () =>
 		(creditsLoad ??= fetchText(`${DATA}credits.json.gz`)
 			.then((text) => JSON.parse(text) as Record<string, Credit>)
-			.catch(() => null));
+			.catch(() => {
+				creditsLoad = null;
+				return null;
+			}));
 	let cardToken = 0;
 
 	interface CardSlide {
@@ -2720,7 +2670,6 @@ export async function startAtlas(root: HTMLElement) {
 		if (!selected) return;
 		selected = null;
 		markFact();
-		selectionLinked = false;
 		syncLayerUi();
 		findLineage();
 		trailOpen = false;
@@ -2834,12 +2783,6 @@ export async function startAtlas(root: HTMLElement) {
 		cardMatchIdx = matchedPhotoIdx;
 		cardMatchWord = matchedWord;
 		let t = target;
-		if (t.species && t.label === '…') {
-			// clicked before its name arrived
-			const name = await speciesNameLoaded(t.a);
-			if (token !== cardToken || !name) return;
-			t = { ...t, label: name };
-		}
 		const n = t.b - t.a;
 		const md = medalByRange.get(`${t.a}:${n}`) ?? null;
 		const fig = card.querySelector<HTMLElement>('.card-photo')!;
@@ -2853,15 +2796,8 @@ export async function startAtlas(root: HTMLElement) {
 		const dots = card.querySelector<HTMLElement>('.card-dots')!;
 		const jumpBtn = card.querySelector<HTMLButtonElement>('.card-match-jump')!;
 		title.textContent = t.label;
-		// (a species found by its everyday name is headed by that, its scientific name beneath)
 		title.classList.toggle('sci', !t.sci && (t.species || !md));
 		sub.replaceChildren();
-		if (t.sci && t.sci !== t.label) {
-			const em = document.createElement('em');
-			em.textContent = t.sci;
-			sub.append(em);
-		}
-		if (!t.species) sub.append(`${sub.childNodes.length ? ' · ' : ''}${fmt.format(n)} species`);
 		void fillCardTime(t, token);
 		fillCardFact(t);
 		credit.replaceChildren();
@@ -2878,6 +2814,36 @@ export async function startAtlas(root: HTMLElement) {
 		img.onerror = null;
 		img.removeAttribute('src');
 		card.hidden = false;
+		if (t.species && t.label === '…') {
+			// Never leave the previous card visible while a different species loads.
+			title.textContent = 'Loading species…';
+			const name = await speciesNameLoaded(t.a);
+			if (token !== cardToken) return;
+			if (!name) {
+				title.textContent = 'Species name unavailable';
+				const retry = document.createElement('button');
+				retry.type = 'button';
+				retry.className = 'word-chip';
+				retry.textContent = 'Try again';
+				retry.onclick = () => {
+					if (token !== cardToken) return;
+					retryName(t.a);
+					void showCard(t);
+				};
+				sub.append(retry);
+				return;
+			}
+			t = { ...t, label: name };
+			selected = t;
+			title.textContent = name;
+			void findSelfPhoto(t);
+		}
+		if (t.sci && t.sci !== t.label) {
+			const em = document.createElement('em');
+			em.textContent = t.sci;
+			sub.append(em);
+		}
+		if (!t.species) sub.append(`${sub.childNodes.length ? ' · ' : ''}${fmt.format(n)} species`);
 		if (n <= 64) void populateCardRelations(t, token);
 
 		if (md?.m.img) {
@@ -2992,7 +2958,7 @@ export async function startAtlas(root: HTMLElement) {
 			const time = await speciesTimeLoaded(t.a);
 			if (time && time.start > 0) text = speciesTimeText(time);
 		} else {
-			await Promise.all([cladesReady, cladeAgesReady]);
+			await Promise.all([ensureClades(), ensureAges()]);
 			const age = cladeAgeOf(t.a, t.b);
 			if (age > 0) text = cladeTimeText(age);
 		}
@@ -3005,13 +2971,12 @@ export async function startAtlas(root: HTMLElement) {
 	function select(t: Target, opts?: { matchedPhotoIdx?: number; matchedWord?: string }) {
 		panel.hidden = true;
 		const same = selected && selected.a === t.a && selected.b === t.b;
-		if (same && !opts?.matchedPhotoIdx) return; // it already is
+		if (same && selected?.label !== '…' && !opts?.matchedPhotoIdx) return; // it already is
 		selected = t;
-		selectionLinked = false;
 		syncLayerUi();
 		if (layersOn.has('relationships')) void ensureRelations();
 		findLineage();
-		void findSelfPhoto(t);
+		void findSelfPhoto(t.label === '…' ? null : t);
 		trailOpen = false;
 		showCard(t, opts?.matchedPhotoIdx ?? 0, opts?.matchedWord ?? '');
 		updateTrail();
@@ -3636,15 +3601,16 @@ export async function startAtlas(root: HTMLElement) {
 	let searchTimer = 0;
 	let searchItems: SearchResult[] = [];
 	let searchActive = -1;
+	let enterPending = false;
 
 	const searchEngine = new AtlasSearch(
 		{
-			getClades: () => ({ clades, unnamed }),
+			getClades,
 			loadSpeciesRange,
 			speciesChunk: meta.speciesChunk,
 		},
-		() => {
-			if (!searchDrop.hidden) void runSearch();
+		(q) => {
+			if (!searchDrop.hidden && searchInput.value === q) void runSearch();
 		},
 	);
 
@@ -3657,7 +3623,10 @@ export async function startAtlas(root: HTMLElement) {
 		if (needle.length < 3) return [];
 		elsewhereLoad ??= fetchText(`${DATA}elsewhere.json.gz`)
 			.then((t) => JSON.parse(t) as Elsewhere[])
-			.catch(() => []);
+			.catch(() => {
+				elsewhereLoad = null;
+				return [];
+			});
 		const all = await elsewhereLoad;
 		const scored: [number, Elsewhere][] = [];
 		for (const e of all) {
@@ -3749,21 +3718,59 @@ export async function startAtlas(root: HTMLElement) {
 		if (r) setHover({ ...targetOfSearchResult(r), medal: null });
 	}
 
+	function searchMessage(text: string, action?: string, onClick?: () => void) {
+		searchStatus.hidden = !text && !action;
+		searchStatus.textContent = text;
+		if (action && onClick) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'word-chip';
+			button.textContent = action;
+			button.onclick = onClick;
+			searchStatus.append(' ', button);
+		}
+	}
+
+	function resetSearch() {
+		clearTimeout(searchTimer);
+		searchSeq++;
+		enterPending = false;
+		searchItems = [];
+		searchActive = -1;
+		searchList.replaceChildren();
+		searchWords.replaceChildren();
+		searchMessage('');
+	}
+
 	function applySearchWord(word: string) {
 		searchInput.value = word;
-		searchRoot.classList.add('has-q');
-		searchClear.hidden = false;
+		resetSearch();
 		searchInput.focus();
 		void runSearch();
 	}
 
 	async function runSearch() {
+		if (searchDrop.hidden) return;
+		clearTimeout(searchTimer);
 		const seq = ++searchSeq;
 		const q = searchInput.value;
 		searchRoot.classList.toggle('has-q', !!q.trim());
 		searchClear.hidden = !q.length;
-		const out = await searchEngine.search(q);
+		if (!searchItems.length) searchMessage('Searching…');
+		let out;
+		try {
+			out = await searchEngine.search(q);
+		} catch {
+			if (seq !== searchSeq) return;
+			enterPending = false;
+			searchMessage('Search unavailable.', 'Try again', runSearch);
+			return;
+		}
 		if (seq !== searchSeq) return;
+		if (enterPending && !out.note) {
+			enterPending = false;
+			if (out.results.length) return openSearchResult(out.results[0]);
+		}
 
 		searchWords.replaceChildren();
 		for (const chip of out.suggestedWords) {
@@ -3779,41 +3786,26 @@ export async function startAtlas(root: HTMLElement) {
 			searchWords.append(b);
 		}
 
-		if (out.note) {
-			searchStatus.hidden = false;
-			searchStatus.textContent = out.note;
-		} else {
-			searchStatus.hidden = true;
-			searchStatus.textContent = '';
+		searchMessage(out.note ?? '');
+		const mode = out.visual;
+		if (mode && !out.note) {
+			const load = async () => {
+				searchMessage(mode === 'model' ? 'Loading visual search…' : 'Searching photos…');
+				const ok = await searchEngine.loadVisual(q, mode, (percent) => {
+					if (seq === searchSeq) searchMessage(`Loading visual search… ${percent}%`);
+				});
+				if (seq !== searchSeq) return;
+				if (ok) void runSearch();
+				else searchMessage('Visual search unavailable.', 'Try again', load);
+			};
+			if (mode === 'model') searchMessage('Large first download.', 'Search photos by description', load);
+			else void load();
 		}
 
+		const active = searchItems[searchActive];
 		searchItems = out.results;
 		searchActive = -1;
 		searchList.replaceChildren();
-		// What matches only at other times follows the rest, under its own heading.
-		const far = q.trim() ? await elsewhereMatches(q) : [];
-		if (seq !== searchSeq) return;
-		// (first, when it is what was asked for by name and nothing here is)
-		const needle = q.trim().toLowerCase();
-		const exactly = (names: (string | null)[]) => names.some((n) => n?.toLowerCase() === needle);
-		const farFirst = far.some((e) => exactly([e[0], e[1]])) && !out.results.some((r) => exactly([r.label, r.sci]));
-		const appendFar = () => {
-			if (!far.length) return;
-			const head = document.createElement('li');
-			head.className = 'search-sep';
-			head.textContent = out.results.length && !farFirst ? 'At other times' : 'Not on this map, but at other times';
-			if (farFirst && searchList.firstChild) searchList.prepend(head, ...far.map(elsewhereItem));
-			else searchList.append(head, ...far.map(elsewhereItem));
-		};
-		if (q.trim() && !out.results.length && !out.note) {
-			if (far.length) return appendFar();
-			const li = document.createElement('li');
-			li.className = 'search-empty';
-			li.textContent = 'No matching species or visual features above threshold.';
-			searchList.append(li);
-			return;
-		}
-
 		for (let i = 0; i < out.results.length; i++) {
 			const r = out.results[i];
 			const li = document.createElement('li');
@@ -3894,7 +3886,29 @@ export async function startAtlas(root: HTMLElement) {
 			li.addEventListener('click', () => openSearchResult(r));
 			searchList.append(li);
 		}
-		appendFar();
+		if (active) {
+			const index = searchItems.findIndex((r) => r.a === active.a && r.b === active.b);
+			if (index >= 0) setSearchActive(index);
+		}
+		// Other eras should never hold up results on this map.
+		if (!q.trim()) return;
+		const far = await elsewhereMatches(q);
+		if (seq !== searchSeq) return;
+		if (far.length) {
+			const needle = q.trim().toLowerCase();
+			const exactly = (names: (string | null)[]) => names.some((n) => n?.toLowerCase() === needle);
+			const farFirst = far.some((e) => exactly([e[0], e[1]])) && !out.results.some((r) => exactly([r.label, r.sci]));
+			const head = document.createElement('li');
+			head.className = 'search-sep';
+			head.textContent = out.results.length && !farFirst ? 'At other times' : 'Not on this map, but at other times';
+			if (farFirst) searchList.prepend(head, ...far.map(elsewhereItem));
+			else searchList.append(head, ...far.map(elsewhereItem));
+		} else if (!out.results.length && !out.note) {
+			const li = document.createElement('li');
+			li.className = 'search-empty';
+			li.textContent = 'No matching names or indexed traits.';
+			searchList.append(li);
+		}
 	}
 
 	function setChangelogOpen(open: boolean) {
@@ -3915,11 +3929,10 @@ export async function startAtlas(root: HTMLElement) {
 
 	function openSearch() {
 		if (!changelogBackdrop.hidden) setChangelogOpen(false);
+		if (!searchDrop.hidden) return searchInput.focus();
 		searchRoot.classList.add('open');
 		searchDrop.hidden = false;
-		void searchEngine.warmup().then(() => {
-			if (!searchDrop.hidden && !searchInput.value.trim()) void runSearch();
-		});
+		void ensureClades();
 		searchInput.focus();
 		void runSearch();
 	}
@@ -3927,18 +3940,19 @@ export async function startAtlas(root: HTMLElement) {
 	function closeSearch(blur = false) {
 		searchDrop.hidden = true;
 		searchRoot.classList.remove('open');
-		searchActive = -1;
+		resetSearch();
 		if (blur) searchInput.blur();
 	}
 
 	searchInput.addEventListener('focus', () => openSearch());
 	searchInput.addEventListener('input', () => {
+		resetSearch();
 		searchRoot.classList.toggle('has-q', !!searchInput.value.trim());
 		searchClear.hidden = !searchInput.value.length;
-		clearTimeout(searchTimer);
 		searchTimer = window.setTimeout(() => void runSearch(), 90);
 	});
 	searchInput.addEventListener('keydown', (e) => {
+		if (e.isComposing) return;
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			setSearchActive(searchActive + 1);
@@ -3950,14 +3964,15 @@ export async function startAtlas(root: HTMLElement) {
 			if (pickItem) {
 				e.preventDefault();
 				openSearchResult(pickItem);
+			} else if (searchInput.value.trim()) {
+				e.preventDefault();
+				enterPending = true;
+				void runSearch();
 			}
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			if (searchInput.value) {
-				searchInput.value = '';
-				searchRoot.classList.remove('has-q');
-				searchClear.hidden = true;
-				void runSearch();
+				applySearchWord('');
 			} else {
 				closeSearch(true);
 			}
@@ -4128,17 +4143,14 @@ export async function startAtlas(root: HTMLElement) {
 				if (narrow() && !searchRoot.classList.contains('open')) openSearch();
 				else searchInput.focus();
 			} else if (act === 'search-clear') {
-				searchInput.value = '';
-				searchRoot.classList.remove('has-q');
-				searchClear.hidden = true;
-				searchInput.focus();
-				void runSearch();
+				applySearchWord('');
 			} else if (act === 'facts-toggle') setFactsOpen(factsHead.getAttribute('aria-expanded') !== 'true');
 			else if (act === 'edges') setEdges(edges === 'web' ? 'depth' : 'web');
 		}),
 	);
 
 	window.addEventListener('keydown', (e) => {
+		if (e.defaultPrevented || e.isComposing || (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('textarea, select, input:not(.search-input)')))) return;
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			openSearch();

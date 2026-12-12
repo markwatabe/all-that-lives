@@ -120,7 +120,7 @@ const description =
 				</div>
 				<div class="search-drop" hidden>
 					<div class="search-words" aria-label="Visual trait words"></div>
-					<div class="search-status" hidden></div>
+					<div class="search-status" role="status" hidden></div>
 					<ul class="search-list" role="listbox" aria-label="Search results"></ul>
 				</div>
 				<!-- Fun facts about single species (scripts/fun-facts.txt), to discover from. -->
@@ -360,7 +360,12 @@ const description =
 					const loading = root.querySelector<HTMLElement>('.loading');
 					if (loading) {
 						loading.dataset.state = 'error';
-						loading.textContent = 'The map could not be loaded.';
+						const retry = document.createElement('button');
+						retry.type = 'button';
+						retry.className = 'word-chip';
+						retry.textContent = 'Map unavailable. Try again';
+						retry.onclick = () => location.reload();
+						loading.replaceChildren(retry);
 					}
 				});
 			}

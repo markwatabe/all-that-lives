@@ -29,3 +29,7 @@ opentree16.1_tree/
 scripts/.cache/
 scripts/bucket/
 public/tol/img/
+
+# Browser tests
+test-results/
+playwright-report/

@@ -192,68 +192,6 @@ export async function fetchJson<T>(path: string): Promise<T> {
 	return res.json() as Promise<T>;
 }
 
-/**
- * Rebuilds the two map textures from their per-species form.
- *
- * Colours become RGBA (alpha marks land). Borders become RGBA too: the
- * importance of each cell's east, north-east and north-west edge, with their
- * maximum in alpha. An ocean cell owns the coastline edges on those three
- * sides, which are implied rather than stored.
- */
-export function unpackMap(
-	W: number,
-	H: number,
-	col: Int16Array,
-	row: Int16Array,
-	grid: Uint32Array,
-	colorLin: Uint8Array,
-	borderLin: Uint8Array,
-) {
-	const N = col.length;
-	const colors = new Uint8Array(W * H * 4);
-	const borders = new Uint8Array(W * H * 4);
-	for (let i = 0, s = 0; i < N; i++, s += 3) {
-		const o = (row[i] * W + col[i]) * 4;
-		colors[o] = colorLin[s];
-		colors[o + 1] = colorLin[s + 1];
-		colors[o + 2] = colorLin[s + 2];
-		colors[o + 3] = 255;
-		const e = borderLin[s];
-		const ne = borderLin[s + 1];
-		const nw = borderLin[s + 2];
-		borders[o] = e;
-		borders[o + 1] = ne;
-		borders[o + 2] = nw;
-		borders[o + 3] = Math.max(e, ne, nw);
-	}
-	for (let r = 0; r < H; r++) {
-		const odd = r & 1;
-		for (let c = 0; c < W; c++) {
-			const t = r * W + c;
-			if (grid[t]) continue;
-			let coast = false;
-			if (c + 1 < W && grid[t + 1]) {
-				borders[t * 4] = 255;
-				coast = true;
-			}
-			if (r + 1 < H) {
-				const ne = c + odd;
-				const nw = c + odd - 1;
-				if (ne < W && grid[t + W + odd]) {
-					borders[t * 4 + 1] = 255;
-					coast = true;
-				}
-				if (nw >= 0 && grid[t + W + odd - 1]) {
-					borders[t * 4 + 2] = 255;
-					coast = true;
-				}
-			}
-			if (coast) borders[t * 4 + 3] = 255;
-		}
-	}
-	return { colors, borders };
-}
-
 /** Every named clade as a half-open interval of species, in tree order. */
 export interface Clades {
 	count: number;

@@ -81,3 +81,53 @@ test('reopening a cached selection restores the relationship legend', async ({ p
 	await page.evaluate(`atlas.open('Metazoa')`);
 	await expect(legend).toHaveJSProperty('hidden', false);
 });
+
+for (const era of ['now', '50ka', '66ma', '508ma']) {
+	test(`interactive ${era} map with slow borders and a 4096 texture limit`, async ({ page }) => {
+		await page.addInitScript(() => {
+			const gl = WebGL2RenderingContext.prototype;
+			const get = gl.getParameter;
+			gl.getParameter = function (p) { return p === this.MAX_TEXTURE_SIZE ? 4096 : get.call(this, p); };
+			const upload = gl.texImage2D;
+			gl.texImage2D = function (...args: any[]) {
+				if (args.length >= 9 && (args[3] > 4096 || args[4] > 4096)) throw new Error('Texture too large');
+				if (args[1] === 2) document.body.dataset.borders = 'uploaded';
+				return Reflect.apply(upload, this, args);
+			};
+		});
+		let release!: () => void;
+		const blocked = new Promise<void>((resolve) => { release = resolve; });
+		await page.route('**/borders.bin.gz', async (route) => { await blocked; await route.continue(); });
+		const worker = page.waitForEvent('worker', (w) => w.url().includes('map-worker'));
+		await load(page, `/?era=${era}`);
+		await worker;
+		await page.evaluate(`atlas.open('Metazoa')`);
+		await expect(page.locator('.card-title')).toHaveText('Animals');
+		release();
+		await expect(page.locator('body')).toHaveAttribute('data-borders', 'uploaded');
+		await expect.poll(() => page.evaluate(`atlas.medals.length`)).toBeGreaterThan(era === 'now' || era === '50ka' ? 9000 : 100);
+		expect(await page.evaluate(`document.querySelector('canvas').getContext('webgl2').getError()`)).toBe(0);
+	});
+}
+
+test('the map can start when module workers are blocked', async ({ page }) => {
+	await page.addInitScript(() => { window.Worker = class { constructor() { throw new Error('Worker unavailable'); } } as any; });
+	await load(page);
+	await page.evaluate(`atlas.open('Metazoa')`);
+	await expect(page.locator('.card-title')).toHaveText('Animals');
+});
+
+test('mobile selection limits speculative partner downloads and works with reduced motion', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const chunks = new Set<string>();
+	page.on('request', (request) => {
+		if (request.url().includes('/species/')) chunks.add(request.url());
+	});
+	await load(page);
+	const partnerLookup = page.waitForRequest('**/w/api.php?*');
+	await page.evaluate(`atlas.open('Metazoa')`);
+	await partnerLookup;
+	expect(chunks.size).toBeGreaterThan(0);
+	expect(chunks.size).toBeLessThanOrEqual(12);
+});

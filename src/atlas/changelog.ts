@@ -20,6 +20,10 @@ export const CHANGELOG: readonly ChangelogDay[] = [
 		label: 'December 12, 2026',
 		entries: [
 			{
+				title: 'Explore before the whole map loads',
+				details: 'You can pan, zoom and select while photos and borders fill in. The map now works on more graphics chips, and relationship photos load in smaller batches for the area you are looking at.',
+			},
+			{
 				title: 'Faster search, with photo descriptions on demand',
 				details: 'Names and indexed traits appear without waiting for visual search or other eras. Choose “Search photos by description” to download the model for a custom description. Pressing Enter while typing now waits for the new search.',
 			},

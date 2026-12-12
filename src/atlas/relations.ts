@@ -297,7 +297,14 @@ export async function loadRelations(col: Int16Array, row: Int16Array): Promise<R
 
 	function edgesForSelection(a: number, b: number, cap = 4000): SelectionEdges {
 		const hits: number[] = [];
-		if (b > a) {
+		if (b - a <= 256) {
+			// Short selections already have an index. Count internal edges once.
+			const seen = new Set<number>();
+			for (let rank = a; rank < b; rank++) {
+				for (const edge of allAdj.get(rank) ?? []) seen.add(edge);
+			}
+			for (const edge of seen) hits.push(edge);
+		} else {
 			for (let i = 0; i < totalCount; i++) {
 				const s = sourceRanks[i];
 				const t = targetRanks[i];

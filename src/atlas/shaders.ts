@@ -114,12 +114,13 @@ void main() {
 			vec2 centre = vec2(float(c.x) + 0.5 * float(odd), float(c.y) * S3);
 			vec2 d = w - centre;
 			nLand = texelFetch(uColor, c, 0);
-			vec3 b0 = texelFetch(uBorder, c, 0).rgb * 255.0;
-			float bW = inGrid(c + ivec2(-1, 0)) ? texelFetch(uBorder, c + ivec2(-1, 0), 0).r * 255.0 : 0.0;
+			bool detailed = textureSize(uBorder, 0).x > 1;
+			vec3 b0 = detailed ? texelFetch(uBorder, c, 0).rgb * 255.0 : vec3(0.0);
+			float bW = detailed && inGrid(c + ivec2(-1, 0)) ? texelFetch(uBorder, c + ivec2(-1, 0), 0).r * 255.0 : 0.0;
 			ivec2 cSW = c + ivec2(odd - 1, -1);
 			ivec2 cSE = c + ivec2(odd, -1);
-			float bSW = inGrid(cSW) ? texelFetch(uBorder, cSW, 0).g * 255.0 : 0.0;
-			float bSE = inGrid(cSE) ? texelFetch(uBorder, cSE, 0).b * 255.0 : 0.0;
+			float bSW = detailed && inGrid(cSW) ? texelFetch(uBorder, cSW, 0).g * 255.0 : 0.0;
+			float bSE = detailed && inGrid(cSE) ? texelFetch(uBorder, cSE, 0).b * 255.0 : 0.0;
 
 			// distance (in device px) from this pixel to each of the six edges
 			float e0 = (0.5 - d.x) * uZoom;
@@ -222,7 +223,7 @@ in vec4 aPlace;    // centre x, centre y (device px, origin top-left), radius px
 in vec4 aUv;       // u0, v0, u size, v size
 in vec4 aStyle;    // tint rgb (used when the photo has not loaded), has-photo flag
 in vec4 aEdge;     // by depth: ripples round the edge, how far they dip in (fraction of the radius); shadow reach px; selected
-in float aRow;     // as a web: which row of uProfile holds the heights round this photo's edge (as a v coordinate)
+in float aRow;     // as a web: which row of uProfile holds the heights round this photo's edge (across all pages)
 in float aDesat;   // 1 when another item is selected and this photo is not on its path
 uniform vec2 uRes;
 uniform vec4 uPulse; // the selected species' own photo (see MEDAL_FS): y, how far its ring of light spreads past the edge, px
@@ -232,7 +233,7 @@ out float vAlpha;
 out vec4 vUv;
 out vec4 vStyle;
 out vec4 vEdge;
-out float vRow;
+flat out float vRow;
 out float vDesat;
 void main() {
 	// room for the shadow, which falls a little below the photo, and for a pulse's ring of light
@@ -252,7 +253,7 @@ void main() {
 export const MEDAL_FS = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D uTex;
-uniform sampler2D uProfile;  // as a web: how high the edge stands round each photo (0 the plain edge, 1 a crest), a row apiece
+uniform highp sampler2DArray uProfile;  // as a web: how high the edge stands round each photo (0 the plain edge, 1 a crest), a row apiece
 uniform vec2 uWeb;           // how far the web style is in force (0: ripples by depth), and how far its lines have come in
 uniform float uPx;
 uniform vec4 uRimTint;       // a partner of the selection: its rim takes the colour of their link (rgb, amount)
@@ -263,7 +264,7 @@ in float vAlpha;
 in vec4 vUv;
 in vec4 vStyle;
 in vec4 vEdge;
-in float vRow;
+flat in float vRow;
 in float vDesat;
 out vec4 outColor;
 
@@ -290,8 +291,10 @@ float inEdge(vec2 p, float r) {
 	float slope = vEdge.y * 0.5 * vEdge.x * sin(turn);
 	if (uWeb.x > 0.0) {
 		float u = at / (2.0 * PI);
-		float here = textureLod(uProfile, vec2(u, vRow), 0.0).r;
-		float next = textureLod(uProfile, vec2(u + 1.0 / PROFILE, vRow), 0.0).r;
+		float rows = float(textureSize(uProfile, 0).y);
+		vec2 rowPage = vec2((mod(vRow, rows) + 0.5) / rows, floor(vRow / rows));
+		float here = textureLod(uProfile, vec3(u, rowPage), 0.0).r;
+		float next = textureLod(uProfile, vec3(u + 1.0 / PROFILE, rowPage), 0.0).r;
 		inset = mix(inset, WEB_DIP * uWeb.y * (1.0 - here), uWeb.x);
 		slope = mix(slope, WEB_DIP * uWeb.y * (here - next) * PROFILE / (2.0 * PI), uWeb.x);
 	}

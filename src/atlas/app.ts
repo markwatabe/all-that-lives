@@ -17,7 +17,6 @@ import {
 	fetchBytes,
 	fetchJson,
 	fetchText,
-	unpackMap,
 	type Clades,
 	type Credit,
 	type Medallion,
@@ -31,7 +30,8 @@ import { COPY_FS, HEX_PIN_FS, HEX_PIN_VS, LINK_FS, LINK_VS, MAP_FS, MEDAL_FS, ME
 import { discCap } from './shared/discs.js';
 import { decodeAge, ERAS } from './shared/eras.js';
 import { cladeTimeText, decodeAges, speciesTime, speciesTimeText, type SpeciesTime } from './time';
-import { layoutCells, SQRT3_2 } from './shared/gosper.js';
+import { prepareMap } from './map-loader';
+import { SQRT3_2 } from './shared/gosper.js';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const smoothstep = (a: number, b: number, v: number) => {
@@ -77,45 +77,6 @@ function uniforms<T extends string>(gl: WebGL2RenderingContext, p: WebGLProgram,
 	const out = {} as Record<T, WebGLUniformLocation | null>;
 	for (const n of names) out[n] = gl.getUniformLocation(p, n);
 	return out;
-}
-
-/** Mip chain where each texel is the maximum of the alpha it covers (borders must survive zooming out). */
-function alphaMaxMips(base: Uint8Array, w: number, h: number) {
-	const levels: { data: Uint8Array; w: number; h: number }[] = [];
-	let src = base;
-	let sw = w;
-	let sh = h;
-	while (sw > 1 || sh > 1) {
-		const nw = Math.max(1, sw >> 1);
-		const nh = Math.max(1, sh >> 1);
-		const out = new Uint8Array(nw * nh * 4);
-		for (let y = 0; y < nh; y++) {
-			const y0 = Math.min(sh - 1, y * 2);
-			const y1 = Math.min(sh - 1, y * 2 + 1);
-			const y2 = y === nh - 1 ? sh - 1 : y1; // odd sizes: fold the stray last row in
-			for (let x = 0; x < nw; x++) {
-				const x0 = Math.min(sw - 1, x * 2);
-				const x1 = Math.min(sw - 1, x * 2 + 1);
-				const x2 = x === nw - 1 ? sw - 1 : x1;
-				let m = 0;
-				for (const yy of [y0, y1, y2]) {
-					const rowOff = yy * sw;
-					const a = src[(rowOff + x0) * 4 + 3];
-					const b = src[(rowOff + x1) * 4 + 3];
-					const c = src[(rowOff + x2) * 4 + 3];
-					if (a > m) m = a;
-					if (b > m) m = b;
-					if (c > m) m = c;
-				}
-				out[(y * nw + x) * 4 + 3] = m;
-			}
-		}
-		levels.push({ data: out, w: nw, h: nh });
-		src = out;
-		sw = nw;
-		sh = nh;
-	}
-	return levels;
 }
 
 // ───────────────────────── small geometry helpers (label placement) ─────────────────────────
@@ -218,6 +179,7 @@ interface Target {
 
 interface Tex {
 	tex: WebGLTexture;
+	bytes: number;
 	used: number;
 }
 type Slot = Tex | 'loading' | 'failed';
@@ -297,10 +259,12 @@ export async function startAtlas(root: HTMLElement) {
 
 	// ── render scheduling (declared first: textures may arrive before the map data does)
 	let raf = 0;
+	let idleAnimation = 0;
 	let last = 0;
 	let ready = false;
 	let frameNo = 0;
 	function requestRender() {
+		clearTimeout(idleAnimation);
 		if (ready && !raf) raf = requestAnimationFrame(frame);
 	}
 
@@ -311,7 +275,7 @@ export async function startAtlas(root: HTMLElement) {
 	let heroLoads = 0;
 	let tileLoads = 0;
 
-	async function loadTexture(url: string): Promise<WebGLTexture> {
+	async function loadTexture(url: string): Promise<Tex> {
 		const res = await fetch(url);
 		if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
 		const bmp = await createImageBitmap(await res.blob());
@@ -324,16 +288,19 @@ export async function startAtlas(root: HTMLElement) {
 		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
 		gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
 		if (aniso) gl!.texParameterf(gl!.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+		const bytes = Math.ceil(bmp.width * bmp.height * 4 * 4 / 3); // RGBA with mip chain
 		bmp.close();
-		return tex;
+		return { tex, bytes, used: frameNo };
 	}
 
-	function evict<K>(cache: Map<K, Slot>, max: number) {
+	function evict<K>(cache: Map<K, Slot>, maxMiB: number) {
 		const live = [...cache.entries()].filter((e): e is [K, Tex] => typeof e[1] === 'object');
-		if (live.length <= max) return;
+		let excess = live.reduce((sum, [, photo]) => sum + photo.bytes, 0) - maxMiB * 1024 * 1024;
+		if (excess <= 0) return;
 		live.sort((a, b) => a[1].used - b[1].used);
-		for (const [k, t] of live.slice(0, live.length - max)) {
-			if (t.used >= frameNo - 2) continue;
+		for (const [k, t] of live) {
+			if (excess <= 0 || t.used >= frameNo - 2) break;
+			excess -= t.bytes;
 			gl!.deleteTexture(t.tex);
 			cache.delete(k);
 		}
@@ -358,8 +325,8 @@ export async function startAtlas(root: HTMLElement) {
 			pages.set(p, 'loading');
 			loadTexture(`${IMG}atlas-${p}.webp`)
 				.then((tex) => {
-					pages.set(p, { tex, used: frameNo });
-					evict(pages, 10);
+					pages.set(p, tex);
+					evict(pages, 44);
 					requestRender();
 				})
 				.catch(() => failedPhoto(pages, p));
@@ -378,8 +345,8 @@ export async function startAtlas(root: HTMLElement) {
 			heroLoads++;
 			loadTexture(`${IMG}hero/${slug(key)}.webp`)
 				.then((tex) => {
-					heroes.set(key, { tex, used: frameNo });
-					evict(heroes, 90);
+					heroes.set(key, tex);
+					evict(heroes, 32);
 					requestRender();
 				})
 				.catch(() => failedPhoto(heroes, key))
@@ -409,8 +376,8 @@ export async function startAtlas(root: HTMLElement) {
 			tileLoads++;
 			loadTexture(tileUrl(key))
 				.then((tex) => {
-					tiles.set(key, { tex, used: frameNo });
-					evict(tiles, 420);
+					tiles.set(key, tex);
+					evict(tiles, 32);
 				})
 				.catch(() => failedPhoto(tiles, key))
 				.finally(() => {
@@ -420,33 +387,35 @@ export async function startAtlas(root: HTMLElement) {
 		}
 	}
 
-	// The opening view's photos all sit on the first thumbnail page: fetch it
-	// alongside the map data rather than after it.
-	pageTex(0);
-
-	// ── data
-	const [meta, medalData, colorLin, borderLin] = await Promise.all([
+	// Only colours and the layout block picking. Photos and outlines fill in
+	// independently, so a slow image or border file never stalls interaction.
+	const [meta, medalData, colorLin] = await Promise.all([
 		fetchJson<Meta>(`${DATA}meta.json`),
 		fetchJson<{ atlas: { cell: number; gutter: number; pageSize: number } | null; items: Medallion[] }>(`${DATA}medallions.json`),
 		fetchBytes(`${DATA}colors.bin.gz`),
-		fetchBytes(`${DATA}borders.bin.gz`),
 	]);
 	const W = meta.width;
 	const H = meta.height;
 	const N = meta.species;
-	// The map is several landmasses: the continents, and a few small islands.
+	const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+	if (Math.max(W, H) > maxTexture) {
+		loading.dataset.state = 'error';
+		const smaller = document.createElement('a');
+		smaller.href = '?era=66ma';
+		smaller.textContent = 'This map is too large for this device. Explore the smaller dinosaur map instead.';
+		loading.replaceChildren(smaller);
+		return;
+	}
 	const landmasses = meta.layout.landmasses;
-	const { col, row, width, height } = layoutCells(meta.layout.order, N, landmasses);
-	if (width !== W || height !== H) throw new Error('Layout mismatch between build and page');
+	const cells = prepareMap(meta, colorLin);
+	pageTex(0);
+	const { col, row, grid, colors: colorBytes, outlines } = await cells;
 	/** The species, [from, to), that share a landmass (a continent or an island) with `rank`. */
 	const landmassOf = (rank: number): [number, number] => {
 		let k = landmasses.length - 1;
 		while (k > 0 && landmasses[k][0] > rank) k--;
 		return [landmasses[k][0], k + 1 < landmasses.length ? landmasses[k + 1][0] : N];
 	};
-	const grid = new Uint32Array(W * H); // species index + 1; 0 = ocean
-	for (let i = 0; i < N; i++) grid[row[i] * W + col[i]] = i + 1;
-	const { colors: colorBytes, borders: borderBytes } = unpackMap(W, H, col, row, grid, colorLin, borderLin);
 
 	// ── textures
 	const quadProg = link(gl, QUAD_VS, MAP_FS);
@@ -475,10 +444,10 @@ export async function startAtlas(root: HTMLElement) {
 
 	const borderTex = gl.createTexture()!;
 	gl.bindTexture(gl.TEXTURE_2D, borderTex);
-	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, borderBytes);
-	const mips = alphaMaxMips(borderBytes, W, H);
-	mips.forEach((lv, i) => gl.texImage2D(gl.TEXTURE_2D, i + 1, gl.RGBA8, lv.w, lv.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, lv.data));
-	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, mips.length);
+	// Zero is a valid border strength. The real texture replaces this single
+	// transparent texel as soon as its mip levels are ready.
+	gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 0);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -625,7 +594,17 @@ export async function startAtlas(root: HTMLElement) {
 	cam.instant = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const worldBox: Box = [0, 0, W + 0.5, (H - 1) * SQRT3_2];
 	cam.bounds = worldBox;
-	const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
+	const maxSide = Math.min(maxTexture, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+	let resolution = 2;
+	let slowFrames = 0;
+	function sizeBuffer() {
+		// Cap the map copy and drawing buffer even on very large Retina screens.
+		const ratio = Math.min(window.devicePixelRatio || 1, resolution, maxSide / Math.max(cam.vw, cam.vh), Math.sqrt(6000000 / (cam.vw * cam.vh)));
+		const w = Math.max(1, Math.round(cam.vw * ratio));
+		const h = Math.max(1, Math.round(cam.vh * ratio));
+		if (canvas.width !== w) canvas.width = w;
+		if (canvas.height !== h) canvas.height = h;
+	}
 	const narrow = () => cam.vw < 640;
 	/** Room the on-screen chrome needs: top, right, bottom, left. */
 	const inset = (): [number, number, number, number] => [narrow() ? 56 : 24, 12, narrow() ? 64 : 72, 12];
@@ -650,7 +629,7 @@ export async function startAtlas(root: HTMLElement) {
 		if (m.img && 't' in m.img && m.img.u) tileSrc.set(m.key, { u: m.img.u, c: m.img.c ?? [0, 0, 1, 1] });
 		const c = Math.min(W - 1, Math.round(m.x));
 		const r = Math.min(H - 1, Math.round(m.y / SQRT3_2));
-		const o = (r * W + c) * 4;
+		const o = (grid[r * W + c] - 1) * 3;
 		return {
 			m,
 			cap: discCap(m.n, m.tier),
@@ -674,7 +653,7 @@ export async function startAtlas(root: HTMLElement) {
 			sx: 0,
 			sy: 0,
 			rpx: 0,
-			tint: [colorBytes[o] / 255, colorBytes[o + 1] / 255, colorBytes[o + 2] / 255],
+			tint: o < 0 ? [0, 0, 0] : [colorLin[o] / 255, colorLin[o + 1] / 255, colorLin[o + 2] / 255],
 		};
 	};
 	/** Largest group first. */
@@ -1461,8 +1440,8 @@ export async function startAtlas(root: HTMLElement) {
 
 	// ── photos of the selection's partners. Species have no photos of their own
 	// here, so Wikipedia is asked for them, a batch at a time, as it is for a
-	// species' card: the first partners straight away (spread over the map), then,
-	// each time the view comes to rest, those on screen that have room for a photo.
+	// species' card: only partners with room in view,
+	// each time the view comes to rest.
 	// Each photo sits on its partner's cell, rimmed in the colour of their link,
 	// and takes the place of the usual photos while the selection lasts. They are
 	// placed in the order the partners were ranked, each where it does not cover
@@ -1484,10 +1463,9 @@ export async function startAtlas(root: HTMLElement) {
 		sy: number;
 		r: number;
 	}
-	/** photos asked for on selecting, and at most on each rest of the view after that (a few times over: see askForView) */
-	const FIRST_BATCH = 80;
-	const VIEW_BATCH = 40;
-	const VIEW_BATCHES = 6;
+	/** Request visible photos a batch at a time once the camera stops. */
+	const VIEW_BATCH = 12;
+	const VIEW_BATCHES = 4;
 	const partnerDiscs = {
 		stamp: '',
 		partners: [] as SelectionPartner[],
@@ -1605,7 +1583,7 @@ export async function startAtlas(root: HTMLElement) {
 		requestRender();
 	}
 
-	/** Starts afresh for a new selection, asking straight away for its first partners' photos. */
+	/** Start afresh; the first batch waits for the camera to reach its destination. */
 	function findPartnerPhotos(stamp: string, partners: SelectionPartner[]) {
 		const st = partnerDiscs;
 		st.stamp = stamp;
@@ -1618,7 +1596,6 @@ export async function startAtlas(root: HTMLElement) {
 		st.scanned = '';
 		st.restView = '';
 		st.restBatches = 0;
-		if (partners.length) void askPartners(stamp, partners.slice(0, FIRST_BATCH).map((_, i) => i));
 	}
 
 	/** Looks up photos for the partners at these places in the ranking. */
@@ -1667,7 +1644,7 @@ export async function startAtlas(root: HTMLElement) {
 	 */
 	function askForView(taken: [number, number, number][], size: number) {
 		const st = partnerDiscs;
-		if (st.busy || !st.answered || cam.moving || dragging || !partnerMode()) return;
+		if (st.busy || cam.moving || dragging || !layersOn.has('relationships') || !selected || st.stamp !== `${selected.a}:${selected.b}` || !st.partners.length) return;
 		const z = cam.view.zoom;
 		const view = `${cam.view.x},${cam.view.y},${z},${cam.vw},${cam.vh}`;
 		const scan = `${view},${st.answered}`;
@@ -1678,6 +1655,7 @@ export async function startAtlas(root: HTMLElement) {
 			st.restBatches = 0;
 		}
 		if (st.restBatches >= VIEW_BATCHES) return;
+		if (st.restBatches && !st.items.length) return;
 		const room = taken.slice();
 		const onScreen = (x: number, y: number) => x > -size && x < cam.vw + size && y > -size && y < cam.vh + size;
 		for (const d of st.items) if (onScreen(d.sx, d.sy)) room.push([d.sx, d.sy, size]);
@@ -1695,6 +1673,10 @@ export async function startAtlas(root: HTMLElement) {
 		if (picks.length) {
 			st.restBatches++;
 			void askPartners(st.stamp, picks);
+		} else if (!st.answered) {
+			// No partners here: bring back the normal discs and try again on a new view.
+			st.answered++;
+			requestRender();
 		}
 	}
 
@@ -1721,8 +1703,8 @@ export async function startAtlas(root: HTMLElement) {
 			partnerTexLoads++;
 			loadTexture(d.url)
 				.then((tex) => {
-					partnerTex.set(d.url, { tex, used: frameNo });
-					evict(partnerTex, 160);
+					partnerTex.set(d.url, tex);
+					evict(partnerTex, 16);
 				})
 				.catch(() => failedPhoto(partnerTex, d.url))
 				.finally(() => {
@@ -1766,7 +1748,6 @@ export async function startAtlas(root: HTMLElement) {
 				if (Math.abs(goal - self.alpha) < 0.01) self.alpha = goal;
 				else animating = true;
 			}
-			if (self.alpha > 0.01 && !stillMotion.matches) animating = true;
 		}
 		for (const d of partnerDiscs.items) {
 			const hGoal = hover?.species && hover.a === d.rank ? 1 : 0;
@@ -1834,7 +1815,7 @@ export async function startAtlas(root: HTMLElement) {
 		g.uniform1i(medalU.uProfile, 1);
 		g.uniform2f(medalU.uWeb, web.mix, web.show);
 		g.activeTexture(g.TEXTURE1);
-		g.bindTexture(g.TEXTURE_2D, profileTex);
+		g.bindTexture(g.TEXTURE_2D_ARRAY, profileTex);
 		g.activeTexture(g.TEXTURE0);
 		g.bindBuffer(g.ARRAY_BUFFER, instBuf);
 		const one = new Float32Array(INST);
@@ -1854,7 +1835,7 @@ export async function startAtlas(root: HTMLElement) {
 			one[13] = 0;
 			one[14] = Math.min(shadowReach(2) * discScale(), 0.5 * d.r) * ratio;
 			one[15] = d.typeCode < 0 ? 1 : d.hover;
-			one[16] = 0.5 / (profileRows || 1); // (row 0 of the web outlines is flat)
+			one[16] = 0; // (row 0 of the web outlines is flat)
 			one[17] = 0;
 			const [cr, cg, cb] = rimOf(d.typeCode);
 			g.uniform4f(medalU.uRimTint, cr, cg, cb, 0.9);
@@ -1874,6 +1855,9 @@ export async function startAtlas(root: HTMLElement) {
 	// Web-style outlines live in a texture, a row of heights round the edge for
 	// each photo, laid out again only when one of the photo's lines comes or goes.
 	const profileTex = gl.createTexture()!;
+	// A texture array keeps every page within the WebGL 2 minimum size,
+	// even with more than 10,000 photos. Row zero stays flat for partners.
+	const PAGE_HEIGHT = 1024;
 	let profileRows = 0;
 	const profile = new Uint8Array(PROFILE_SIZE);
 	// (a photo's lines while its outline is being laid out: which way each leaves, how far
@@ -1890,15 +1874,16 @@ export async function startAtlas(root: HTMLElement) {
 	function sizeProfiles() {
 		const g = gl!;
 		g.activeTexture(g.TEXTURE1);
-		g.bindTexture(g.TEXTURE_2D, profileTex);
+		g.bindTexture(g.TEXTURE_2D_ARRAY, profileTex);
 		if (rows <= profileRows) return;
 		// (a new sheet is flat until each row is laid out)
-		profileRows = Math.max(1024, 2 ** Math.ceil(Math.log2(rows + 256)));
-		g.texImage2D(g.TEXTURE_2D, 0, g.R8, PROFILE_SIZE, profileRows, 0, g.RED, g.UNSIGNED_BYTE, null);
-		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
-		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
-		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
-		g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+		const pages = Math.ceil(rows / PAGE_HEIGHT);
+		profileRows = pages * PAGE_HEIGHT;
+		g.texImage3D(g.TEXTURE_2D_ARRAY, 0, g.R8, PROFILE_SIZE, PAGE_HEIGHT, pages, 0, g.RED, g.UNSIGNED_BYTE, null);
+		g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_MIN_FILTER, g.LINEAR);
+		g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_MAG_FILTER, g.LINEAR);
+		g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_S, g.REPEAT);
+		g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
 		for (const md of medals) md.stamp = -1;
 	}
 	sizeProfiles();
@@ -1937,7 +1922,7 @@ export async function startAtlas(root: HTMLElement) {
 			if (stamp === md.stamp) continue;
 			md.stamp = stamp;
 			webProfile(lineAngle, linePull, n, profile, lineHalf);
-			g.texSubImage2D(g.TEXTURE_2D, 0, 0, md.row, PROFILE_SIZE, 1, g.RED, g.UNSIGNED_BYTE, profile);
+			g.texSubImage3D(g.TEXTURE_2D_ARRAY, 0, 0, md.row % PAGE_HEIGHT, Math.floor(md.row / PAGE_HEIGHT), PROFILE_SIZE, 1, 1, g.RED, g.UNSIGNED_BYTE, profile);
 			// (each child's line is drawn no wider, where it leaves, than its crest has room for)
 			for (let i = 0; i < n; i++) {
 				const kid = lineKid[i];
@@ -2031,12 +2016,7 @@ export async function startAtlas(root: HTMLElement) {
 		const oldHome = first ? null : homeView();
 		const wasHome = oldHome && Math.abs(Math.log(cam.view.zoom / oldHome.zoom)) < 0.02;
 		cam.setViewport(rect.width, rect.height);
-		const w = Math.round(rect.width * dpr());
-		const h = Math.round(rect.height * dpr());
-		if (canvas.width !== w || canvas.height !== h) {
-			canvas.width = w;
-			canvas.height = h;
-		}
+		sizeBuffer();
 		const home = homeView();
 		cam.minZoom = home.zoom * 0.72;
 		if (first || wasHome) cam.jump(home);
@@ -2184,7 +2164,7 @@ export async function startAtlas(root: HTMLElement) {
 		g.uniform2f(medalU.uWeb, web.mix, web.show);
 		g.uniform4f(medalU.uRimTint, 0, 0, 0, 0);
 		g.activeTexture(g.TEXTURE1);
-		g.bindTexture(g.TEXTURE_2D, profileTex);
+		g.bindTexture(g.TEXTURE_2D_ARRAY, profileTex);
 		g.activeTexture(g.TEXTURE0);
 		const scale = discScale();
 
@@ -2275,7 +2255,7 @@ export async function startAtlas(root: HTMLElement) {
 			// (a photo that is still small keeps its shadow in proportion)
 			instData[o + 14] = Math.min(md.reach * scale, 0.5 * md.rpx) * ratio;
 			instData[o + 15] = md.sel;
-			instData[o + 16] = (md.row + 0.5) / (profileRows || 1);
+			instData[o + 16] = md.row;
 			instData[o + 17] = md.desat;
 			run++;
 		}
@@ -2295,12 +2275,31 @@ export async function startAtlas(root: HTMLElement) {
 	/** A copy of the map as last drawn, and what it was drawn showing (see frame). */
 	const mapCopy = { frame: gl.createFramebuffer()!, tex: gl.createTexture()!, w: 0, h: 0, ok: false, shows: '' };
 
+	void outlines.then((detail) => {
+		if (!detail) return;
+		const { borders, mips } = detail;
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_2D, borderTex);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, borders);
+		mips.forEach((lv, i) => gl.texImage2D(gl.TEXTURE_2D, i + 1, gl.RGBA8, lv.w, lv.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, lv.data));
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, mips.length);
+		mapCopy.shows = '';
+		requestRender();
+	});
+
 	function frame(now: number) {
 		raf = 0;
 		frameNo++;
 		const dt = last ? Math.min(64, now - last) : 16;
 		last = now;
 		const g = gl!;
+		// Ignore loading, decorative frames, isolated stalls and background tabs.
+		slowFrames = (cam.moving || dragging) && dt > 36 && !document.hidden ? slowFrames + 1 : 0;
+		if (slowFrames >= 12 && canvas.width > cam.vw) {
+			resolution = Math.max(1, canvas.width / cam.vw - 0.5);
+			sizeBuffer();
+			slowFrames = 0;
+		}
 		const ratio = canvas.width / cam.vw;
 
 		let animating = cam.update(now, dt);
@@ -2418,20 +2417,22 @@ export async function startAtlas(root: HTMLElement) {
 		}
 
 		// the web's lines lie on the map, under the photos they join
+		let decorative = !!selfDisc.item && selfDisc.item.alpha > 0.01 && !stillMotion.matches;
 		const webAmt = web.mix * web.show * (1 - 0.78 * layerAmt.symbiosis);
 		if (web.mix > 0) {
 			updateProfiles();
-			if (webAmt > 0.004 && drawLinks(ratio, webAmt, now)) animating = true;
+			if (webAmt > 0.004 && drawLinks(ratio, webAmt, now)) decorative = true;
 		}
 		// (the symbiosis web gives way to a selection's own relationships, where those are shown)
 		const ambientAmt = layerAmt.symbiosis * (1 - mark.focus * layerAmt.relationships);
-		if (ambientAmt > 0.004 && drawSymbiosisLayer(ratio, ambientAmt, now)) animating = true;
-		if (drawSelectionRelations(ratio, mark.amt * layerAmt.relationships, now)) animating = true;
+		if (ambientAmt > 0.004 && drawSymbiosisLayer(ratio, ambientAmt, now)) decorative = true;
+		if (drawSelectionRelations(ratio, mark.amt * layerAmt.relationships, now)) decorative = true;
 		if (drawMedals(ratio, dt)) animating = true;
 		drawPartnerDiscs(ratio, now);
 		if (updateCallouts(now)) animating = true;
 
 		if (animating) requestRender();
+		else if (decorative) idleAnimation = window.setTimeout(requestRender, 25);
 		else last = 0;
 	}
 

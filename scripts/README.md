@@ -357,11 +357,10 @@ While something with relationships is selected, the map's photos are its
 partners' instead of the usual ones (only the selection's own photo stays).
 Species have no photos here, so the page asks Wikipedia for each partner's
 lead image (`prop=pageimages`, up to 50 names a request; a strain or subspecies
-is looked up as its species, and each species is shown once). It asks for the
-first 40 partners on selecting, taking the kinds of link in turn (food,
-parasites, ...) and spreading equally strong links across the map, then, each
-time the view comes to rest, for the partners on screen that have room for a
-photo, so zooming in brings out more. Each photo sits on its partner's cell
+is looked up as its species, and each species is shown once). When the camera comes
+to rest it asks for the partners on screen with room for a photo, in batches of
+up to 12, taking the kinds of link in turn and spreading equally strong links
+across the map. Zooming in brings out more. Each photo sits on its partner's cell
 with a rim in the colour of their link, and clicking one selects that species.
 If Wikipedia has nothing, the usual photos stay.
 
